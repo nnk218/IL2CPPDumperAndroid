@@ -16,6 +16,7 @@ for p in "$RES"/pairs/*/; do
     rm -rf "$out"
     echo "== $name =="
     python3 "$DUMPER" -g "$RES/pairs/$name" -o "$out" --dump-cs >/dev/null
+    python3 "$(dirname "$DUMPER")/dump_metadata.py" -i "$RES/pairs/$name/global-metadata.dat" --fingerprint -o "$out/fingerprint.txt"
     python3 - "$out" <<'PY'
 import json, os, sys
 out = sys.argv[1]
