@@ -1,4 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">IL2CPP Dump</string>
+
+    <string name="check_root">Check root</string>
+    <string name="refresh_apps">Refresh apps</string>
+    <string name="search_apps">Search apps</string>
+    <string name="opened_apps_count">Opened apps (%1$d)</string>
+    <string name="error_prefix">Error: %1$s</string>
+    <string name="no_apps_yet">No apps opened yet. Open an app, then refresh.</string>
+    <string name="no_apps_match">No apps match \"%1$s\".</string>
+    <string name="app_pid_detail">%1$s · pid %2$s</string>
+
+    <string name="root_checking_title">Checking root…</string>
+    <string name="root_checking_detail">Contacting root manager</string>
+    <string name="root_granted_title">Root granted (uid=%1$d)</string>
+    <string name="root_denied_title">Root access denied</string>
+    <string name="root_denied_detail">The root manager rejected the request</string>
+    <string name="root_not_available_title">No root available</string>
+    <string name="root_not_available_detail">Open your root manager, allow %1$s, then re-check</string>
+    <string name="root_error_title">Error</string>
+    <string name="root_error_unknown">Unknown error</string>
+
+    <string name="maps_back">Back</string>
+    <string name="maps_refresh">Refresh maps</string>
+    <string name="maps_search">Filter regions</string>
+    <string name="maps_empty">No regions match</string>
+    <string name="maps_error">Error: %1$s</string>
+    <string name="maps_no_pid">No process IDs for %1$s</string>
+    <string name="maps_summary">%1$d regions · %2$s</string>
+    <string name="maps_pid_select">pid %1$d</string>
+    <string name="maps_region_detail">%1$s · %2$s</string>
+    <string name="maps_anon">[anon]</string>
+
+    <string name="filter_all">All</string>
+    <string name="filter_readable">Readable</string>
+    <string name="filter_anonymous">Anonymous</string>
+    <string name="filter_executable">Executable</string>
+
+    <string name="scan_button">Scan for metadata</string>
+    <string name="scan_anon">Anon only</string>
+    <string name="scan_summary">Scanned %1$d of %2$d ranges · %3$s</string>
+    <string name="scan_hit">0x%1$x · v%2$d</string>
+    <string name="scan_wrote">Wrote %1$s</string>
+    <string name="scan_no_hits">No decrypted metadata found</string>
+    <string name="scan_error">Scan error: %1$s</string>
+
+    <string name="bin_button">Dump libil2cpp.so</string>
+    <string name="bin_ok">Wrote %1$s (%2$d bytes · ELF %3$s)</string>
+    <string name="bin_elf_ok">OK</string>
+    <string name="bin_elf_invalid">INVALID</string>
+    <string name="bin_no">libil2cpp.so not mapped</string>
+    <string name="bin_error">Dump error: %1$s</string>
+
+    <string name="export_share">Share</string>
 </resources>
