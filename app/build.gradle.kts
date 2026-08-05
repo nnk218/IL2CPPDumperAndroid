@@ -56,4 +56,6 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.libsu.core)
+
+    testImplementation(libs.junit)
 }
