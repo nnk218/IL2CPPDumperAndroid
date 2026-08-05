@@ -1,9 +1,16 @@
-package dev.mbrx.il2cppdumper
+package com.nnk218.il2cppdumper
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,12 +21,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,21 +57,32 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.mbrx.il2cppdumper.apps.ProcessLister
-import dev.mbrx.il2cppdumper.apps.RunningApp
-import dev.mbrx.il2cppdumper.export.Exporter
-import dev.mbrx.il2cppdumper.maps.MapsFilter
-import dev.mbrx.il2cppdumper.maps.MemoryMaps
-import dev.mbrx.il2cppdumper.maps.MemoryRegion
-import dev.mbrx.il2cppdumper.maps.matches
-import dev.mbrx.il2cppdumper.root.RootChecker
-import dev.mbrx.il2cppdumper.root.RootStatus
-import dev.mbrx.il2cppdumper.scan.BinaryDumpResult
-import dev.mbrx.il2cppdumper.scan.ScanHit
-import dev.mbrx.il2cppdumper.scan.ScanResult
-import dev.mbrx.il2cppdumper.scan.ScanRunner
+import com.nnk218.il2cppdumper.apps.ProcessLister
+import com.nnk218.il2cppdumper.apps.RunningApp
+import com.nnk218.il2cppdumper.bubble.BubbleService
+import com.nnk218.il2cppdumper.bubble.WindowPrefs
+import com.nnk218.il2cppdumper.export.Exporter
+import com.nnk218.il2cppdumper.export.DumpStager
+import com.nnk218.il2cppdumper.maps.MapsFilter
+import com.nnk218.il2cppdumper.maps.MemoryMaps
+import com.nnk218.il2cppdumper.maps.MemoryRegion
+import com.nnk218.il2cppdumper.maps.matches
+import com.nnk218.il2cppdumper.parser.ParseConfig
+import com.nnk218.il2cppdumper.parser.ParsePhase
+import com.nnk218.il2cppdumper.parser.ParseProgress
+import com.nnk218.il2cppdumper.parser.ParseResult
+import com.nnk218.il2cppdumper.parser.Parser
+import com.nnk218.il2cppdumper.root.RootChecker
+import com.nnk218.il2cppdumper.root.RootStatus
+import com.nnk218.il2cppdumper.scan.BinaryDumpResult
+import com.nnk218.il2cppdumper.scan.ScanHit
+import com.nnk218.il2cppdumper.scan.ScanResult
+import com.nnk218.il2cppdumper.scan.ScanRunner
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,6 +92,8 @@ private const val TAG = "IL2CPPDump"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
+        WindowPrefs.init(this)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -76,16 +102,141 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (instance === this) instance = null
+    }
+
+    fun minimizeToBubble() {
+        BubbleService.start(this)
+        moveTaskToBack(true)
+    }
+
+    companion object {
+        @Volatile
+        var instance: MainActivity? = null
+    }
 }
 
 @Composable
-fun AppRoot() {
+fun AppRoot(showWindowBar: Boolean = true) {
+    val context = LocalContext.current
+    val activity = context as? MainActivity
+    val canOverlay = remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+                Settings.canDrawOverlays(context) else true
+        )
+    }
+    val overlayPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { canOverlay.value = Settings.canDrawOverlays(context) }
+    val showCloseConfirm = remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<RunningApp?>(null) }
     val app = target
-    if (app != null) {
-        MapsScreen(app = app, onBack = { target = null })
-    } else {
-        HomeScreen(onOpenApp = { target = it })
+    val minimizeCd = stringResource(R.string.win_minimize)
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (canOverlay.value && showWindowBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF333333))
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(onClick = { activity?.minimizeToBubble() }) {
+                    Text(
+                        "▾",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { contentDescription = minimizeCd },
+                    )
+                }
+                IconButton(onClick = { showCloseConfirm.value = true }) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.win_close), tint = Color.White)
+                }
+            }
+        }
+
+        if (!canOverlay.value) {
+            PermissionGate(
+                onGrant = {
+                    overlayPermLauncher.launch(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                    )
+                },
+            )
+        } else {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (app != null) {
+                    MapsScreen(app = app, onBack = { target = null })
+                } else {
+                    HomeScreen(onOpenApp = { target = it })
+                }
+            }
+        }
+    }
+
+    if (showCloseConfirm.value) {
+        AlertDialog(
+            onDismissRequest = { showCloseConfirm.value = false },
+            title = { Text(stringResource(R.string.close_confirm_title)) },
+            text = { Text(stringResource(R.string.close_confirm_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCloseConfirm.value = false
+                    activity?.finishAndRemoveTask()
+                }) { Text(stringResource(R.string.close_confirm_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCloseConfirm.value = false }) {
+                    Text(stringResource(R.string.close_confirm_no))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun PermissionGate(onGrant: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineMedium,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.overlay_perm_title),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.overlay_perm_message),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(onClick = onGrant) {
+            Text(text = stringResource(R.string.overlay_perm_grant))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.overlay_perm_hint),
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -190,7 +341,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                 )
             }
         }
-        items(filtered, key = { it.packageName }) { app ->
+        items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
             AppRow(app = app, onClick = { onOpenApp(app) })
         }
     }
@@ -228,6 +379,16 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     var dumpingBin by remember { mutableStateOf(false) }
     var binTick by remember { mutableIntStateOf(0) }
     var binResult by remember { mutableStateOf<BinaryDumpResult?>(null) }
+    var parsing by remember { mutableStateOf(false) }
+    var parseTick by remember { mutableIntStateOf(0) }
+    var parseResult by remember { mutableStateOf<ParseResult?>(null) }
+    var parseError by remember { mutableStateOf<String?>(null) }
+    var parsePhase by remember { mutableStateOf<ParsePhase?>(null) }
+    var parseFraction by remember { mutableStateOf(0f) }
+    var stagedDir by remember { mutableStateOf<File?>(null) }
+    var publishedOut by remember { mutableStateOf<File?>(null) }
+    var lastParsePct by remember { mutableIntStateOf(-1) }
+    var lastParsePhase by remember { mutableStateOf<ParsePhase?>(null) }
 
     val context = LocalContext.current
     val outDir = remember(context, app.packageName) { Exporter.documentsDumpDir(context, app.packageName) }
@@ -258,6 +419,58 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         }
     }
 
+    LaunchedEffect(parseTick) {
+        if (parseTick > 0) {
+            parsing = true
+            parseError = null
+            parseResult = null
+            parsePhase = null
+            parseFraction = 0f
+            lastParsePct = -1
+            lastParsePhase = null
+            parseResult = try {
+                val result = withContext(Dispatchers.IO) {
+                    val staged = DumpStager.stage(context, app.packageName, outDir)
+                    stagedDir = staged
+                    val stagedOut = File(staged, DumpStager.OUT_DIR)
+                    val r = Parser.parse(
+                        binaryPath = Exporter.binaryFile(staged).absolutePath,
+                        metadataPath = Exporter.metadataFile(staged).absolutePath,
+                        outDir = stagedOut,
+                        config = ParseConfig(),
+                        progress = ParseProgress { phase, fraction ->
+                            val pct = (fraction * 100).toInt()
+                            if (phase != lastParsePhase || pct != lastParsePct) {
+                                lastParsePhase = phase
+                                lastParsePct = pct
+                                parsePhase = phase
+                                parseFraction = fraction
+                            }
+                        },
+                    )
+                    try {
+                        DumpStager.publishOutputs(app.packageName, outDir, staged)
+                        publishedOut = File(outDir, DumpStager.OUT_DIR)
+                    } catch (e: Exception) {
+                        android.util.Log.w(TAG, "publish to Documents failed", e)
+                        publishedOut = null
+                    }
+                    r
+                }
+                android.util.Log.d(
+                    TAG,
+                    "parse done methods=${result.methodCount} strings=${result.stringCount} metadata=${result.metadataCount}",
+                )
+                result
+            } catch (e: Exception) {
+                parseError = e.message ?: e.javaClass.simpleName
+                android.util.Log.e(TAG, "parse failed", e)
+                null
+            }
+            parsing = false
+        }
+    }
+
     LaunchedEffect(pid, reloadTick) {
         loading = true
         error = null
@@ -273,11 +486,19 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         loading = false
     }
 
-    val shareFiles = remember(scanResult, binResult) {
+    val shareFiles = remember(stagedDir, parseResult) {
+        val d = stagedDir
         buildList {
-            scanResult?.wroteFiles?.forEach { add(File(it)) }
-            binResult?.path?.let { add(File(it)) }
-        }
+            if (d != null) {
+                add(Exporter.metadataFile(d))
+                add(Exporter.binaryFile(d))
+                val out = File(d, DumpStager.OUT_DIR)
+                for (name in listOf(Parser.FILE_SCRIPT, Parser.FILE_STRING_LITERAL, Parser.FILE_STRINGS, Parser.FILE_DUMP_CS)) {
+                    val f = File(out, name)
+                    if (f.isFile) add(f)
+                }
+            }
+        }.filter { it.isFile }
     }
 
     val all = regions ?: emptyList()
@@ -379,6 +600,50 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
             }
         }
         item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Button(
+                    onClick = { parseTick++ },
+                    enabled = !parsing,
+                ) {
+                    Text(text = stringResource(R.string.parse_button))
+                }
+                if (parsing) {
+                    CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
+        val phase = parsePhase
+        if (phase != null && parsing) {
+            item {
+                Text(
+                    text = stringResource(R.string.parse_progress, parsePhaseLabel(phase), (parseFraction * 100).toInt()),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
+        }
+        val perr = parseError
+        if (perr != null) {
+            item {
+                Text(
+                    text = stringResource(R.string.parse_error, perr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StatusColors.Denied,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
+        }
+        val pres = parseResult
+        if (pres != null) {
+            item {
+                ParseResultCard(pres, publishedOut ?: File(stagedDir ?: outDir, DumpStager.OUT_DIR))
+            }
+        }
+        item {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                 FilterChip(
                     selected = anonOnly,
@@ -407,7 +672,14 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
                 Button(
                     onClick = {
                         val intent = Exporter.buildShareIntent(context, shareFiles)
-                        if (intent != null) (context as? Activity)?.startActivity(intent)
+                        if (intent != null) {
+                            if (context is Activity) {
+                                context.startActivity(intent)
+                            } else {
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(intent)
+                            }
+                        }
                     },
                     enabled = shareFiles.isNotEmpty(),
                 ) {
@@ -459,7 +731,7 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
                 )
             }
         }
-        items(filtered, key = { it.start }) { region ->
+        items(filtered, key = { it.start }, contentType = { "region" }) { region ->
             RegionRow(region)
         }
         item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -559,13 +831,50 @@ private fun BinResultCard(bin: BinaryDumpResult) {
 }
 
 @Composable
+private fun ParseResultCard(result: ParseResult, outDir: File) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.parse_ok, File(outDir, DumpStager.OUT_DIR).absolutePath),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(
+                    R.string.parse_counts,
+                    result.methodCount,
+                    result.stringCount,
+                    result.metadataCount,
+                    result.metaMethodCount,
+                    result.addressCount,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun parsePhaseLabel(phase: ParsePhase): String = when (phase) {
+    ParsePhase.METADATA -> stringResource(R.string.parse_phase_metadata)
+    ParsePhase.BINARY -> stringResource(R.string.parse_phase_binary)
+    ParsePhase.REGISTRATIONS -> stringResource(R.string.parse_phase_registrations)
+    ParsePhase.CONTEXT -> stringResource(R.string.parse_phase_context)
+    ParsePhase.SCRIPT -> stringResource(R.string.parse_phase_script)
+    ParsePhase.DUMP_CS -> stringResource(R.string.parse_phase_dump_cs)
+    ParsePhase.DUMMY_DLL -> stringResource(R.string.parse_phase_dummy_dll)
+}
+
+@Composable
 private fun filterLabel(filter: MapsFilter): String = when (filter) {
     MapsFilter.ALL -> stringResource(R.string.filter_all)
     MapsFilter.READABLE -> stringResource(R.string.filter_readable)
     MapsFilter.ANONYMOUS -> stringResource(R.string.filter_anonymous)
     MapsFilter.EXECUTABLE -> stringResource(R.string.filter_executable)
 }
-
 @Composable
 private fun RegionRow(region: MemoryRegion) {
     Card(

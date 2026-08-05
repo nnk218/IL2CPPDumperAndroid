@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.root
+package com.nnk218.il2cppdumper.root
 
 import com.topjohnwu.superuser.Shell
 
@@ -12,6 +12,8 @@ sealed interface RootStatus {
 
 object RootChecker {
 
+    private val UID_RE = Regex("uid=(\\d+)")
+
     fun check(): RootStatus {
         if (Shell.isAppGrantedRoot() == false) {
             return RootStatus.NotAvailable
@@ -23,7 +25,7 @@ object RootChecker {
             val out = result.out.joinToString("\n")
             if (result.isSuccess) {
                 val uid = result.out.asSequence()
-                    .mapNotNull { line -> Regex("uid=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() }
+                    .mapNotNull { line -> UID_RE.find(line)?.groupValues?.get(1)?.toIntOrNull() }
                     .firstOrNull()
                 if (uid == 0) RootStatus.Granted(uid, out) else RootStatus.Denied
             } else {

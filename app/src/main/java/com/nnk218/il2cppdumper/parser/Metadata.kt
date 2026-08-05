@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.parser
+package com.nnk218.il2cppdumper.parser
 
 import java.security.MessageDigest
 
@@ -131,7 +131,7 @@ class ImageRow(val raw: LongArray) {
 class AssemblyRow {
     var imageIndex: Int = 0
     var token: Long = 0
-    var referencedAssemblyStart: Int = 0
+    var referencedAssemblyStart: Long = 0
     var referencedAssemblyCount: Int = 0
 }
 
@@ -495,11 +495,15 @@ class Metadata(val data: ByteArray, version: Double? = null) {
         return table
     }
 
+    fun sectionOffset(table: String): Long = secOff(table)
+
     private fun secOff(table: String): Long {
         val v = refinedVersion
         return if (v >= 38.0) sections?.get(secName(table))?.first ?: 0L
         else header.getOrDefault(table + "Offset", 0L)
     }
+
+    fun sectionSize(table: String): Long = secSize(table)
 
     private fun secSize(table: String): Long {
         val v = refinedVersion
@@ -620,6 +624,8 @@ class Metadata(val data: ByteArray, version: Double? = null) {
         return if (elem != 0) (size / elem).toInt() else 0
     }
 
+    fun typeIndexSize(): Int = idxSizes['T'] ?: 4
+
     fun readString(index: Int): String {
         if (index < 0) return ""
         stringCache[index]?.let { return it }
@@ -633,7 +639,7 @@ class Metadata(val data: ByteArray, version: Double? = null) {
             if (data[i] == 0.toByte()) { end = i; break }
         }
         if (end == -1) end = limit
-        val v = String(data, pos, end - pos, Charsets.UTF_8).replace("\uFFFD", "\uFFFD")
+        val v = String(data, pos, end - pos, Charsets.UTF_8)
         stringCache[index] = v
         return v
     }
@@ -770,7 +776,7 @@ class Metadata(val data: ByteArray, version: Double? = null) {
                         strings.add(String(slice, start, end - start, Charsets.UTF_8))
                         start = end + 1
                     } else {
-                        if (end > start) strings.add(String(slice, start, end - start, Charsets.UTF_8))
+                        strings.add(String(slice, start, end - start, Charsets.UTF_8))
                         break
                     }
                 }
@@ -1167,8 +1173,8 @@ class Metadata(val data: ByteArray, version: Double? = null) {
                 val r = AssemblyRow()
                 r.imageIndex = i32(data, off)
                 r.token = u32(data, off + 4)
-                r.referencedAssemblyStart = i32(data, off + 16)
-                r.referencedAssemblyCount = i32(data, off + 20)
+                r.referencedAssemblyStart = u32(data, off + 12)
+                r.referencedAssemblyCount = i32(data, off + 16)
                 assemblies.add(r)
             }
         } else if (v >= 24.1) {
@@ -1178,7 +1184,7 @@ class Metadata(val data: ByteArray, version: Double? = null) {
                 val r = AssemblyRow()
                 r.imageIndex = i32(data, off)
                 r.token = u32(data, off + 4)
-                r.referencedAssemblyStart = i32(data, off + 8)
+                r.referencedAssemblyStart = i32(data, off + 8).toLong()
                 r.referencedAssemblyCount = i32(data, off + 12)
                 assemblies.add(r)
             }
@@ -1188,7 +1194,7 @@ class Metadata(val data: ByteArray, version: Double? = null) {
                 val off = ao + i * 12
                 val r = AssemblyRow()
                 r.imageIndex = i32(data, off)
-                r.referencedAssemblyStart = i32(data, off + 4)
+                r.referencedAssemblyStart = i32(data, off + 4).toLong()
                 r.referencedAssemblyCount = i32(data, off + 8)
                 assemblies.add(r)
             }
@@ -1372,7 +1378,7 @@ class Metadata(val data: ByteArray, version: Double? = null) {
         primitives[code]?.let { return it }
         if (code == 0x11L || code == 0x12L) {
             val klass = klassIndex(t)
-            if (klass != null && klass >= 0 && klass < typeDefs.size) return typeDefName(klass.toInt())
+            if (klass != null && klass >= 0L && klass < typeDefs.size.toLong()) return typeDefName(klass)
             return "<class:${klass ?: "?"}>"
         }
         if (code == 0x0FL) {
@@ -1403,9 +1409,9 @@ class Metadata(val data: ByteArray, version: Double? = null) {
 
     fun typeIndexToName(idx: Long): String = decodeTypeIndex(idx)
 
-    fun typeDefName(idx: Int): String {
-        if (idx >= 0 && idx < typeDefs.size) {
-            val td = typeDefs[idx]
+    fun typeDefName(idx: Long): String {
+        if (idx >= 0L && idx < typeDefs.size.toLong()) {
+            val td = typeDefs[idx.toInt()]
             val ns = readString(td.namespaceIndex)
             val name = readString(td.nameIndex)
             return if (ns.isNotEmpty()) "$ns.$name" else name
@@ -1418,6 +1424,50 @@ class Metadata(val data: ByteArray, version: Double? = null) {
 
     fun sha256Of(data: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+    // Project a TypeDefRow onto the version's layout names in order, defaulting
+    // missing keys to 0 — mirrors the oracle's canon(type_defs, layout) which
+    // uses r.get(k, 0). v38+ rows omit elementTypeIndex, so it reads as 0 here.
+    private fun typeDefValues(r: TypeDefRow): List<Long> =
+        typeDefLayoutNames(refinedVersion).map { name ->
+            when (name) {
+                "nameIndex" -> r.nameIndex.toLong()
+                "namespaceIndex" -> r.namespaceIndex.toLong()
+                "customAttributeIndex" -> r.customAttributeIndex.toLong()
+                "byvalTypeIndex" -> r.byvalTypeIndex.toLong()
+                "byrefTypeIndex" -> r.byrefTypeIndex.toLong()
+                "declaringTypeIndex" -> r.declaringTypeIndex.toLong()
+                "parentIndex" -> r.parentIndex.toLong()
+                "elementTypeIndex" -> r.elementTypeIndex.toLong()
+                "rgctxStartIndex" -> r.rgctxStartIndex.toLong()
+                "rgctxCount" -> r.rgctxCount.toLong()
+                "genericContainerIndex" -> r.genericContainerIndex.toLong()
+                "delegateWrapperFromManagedToNativeIndex" -> r.delegateWrapperFromManagedToNativeIndex.toLong()
+                "marshalingFunctionsIndex" -> r.marshalingFunctionsIndex.toLong()
+                "ccwFunctionIndex" -> r.ccwFunctionIndex.toLong()
+                "guidIndex" -> r.guidIndex.toLong()
+                "flags" -> r.flags.toLong()
+                "fieldStart" -> r.fieldStart.toLong()
+                "methodStart" -> r.methodStart.toLong()
+                "eventStart" -> r.eventStart.toLong()
+                "propertyStart" -> r.propertyStart.toLong()
+                "nestedTypesStart" -> r.nestedTypesStart.toLong()
+                "interfacesStart" -> r.interfacesStart.toLong()
+                "vtableStart" -> r.vtableStart.toLong()
+                "interfaceOffsetsStart" -> r.interfaceOffsetsStart.toLong()
+                "method_count" -> r.methodCount.toLong()
+                "property_count" -> r.propertyCount.toLong()
+                "field_count" -> r.fieldCount.toLong()
+                "event_count" -> r.eventCount.toLong()
+                "nested_type_count" -> r.nestedTypeCount.toLong()
+                "vtable_count" -> r.vtableCount.toLong()
+                "interfaces_count" -> r.interfacesCount.toLong()
+                "interface_offsets_count" -> r.interfaceOffsetsCount.toLong()
+                "bitfield" -> r.bitfield
+                "token" -> r.token
+                else -> 0L
+            }
+        }
 
     // ------------------------------------------------------------------
     // conformance fingerprint (mirror dump_metadata.py Metadata::fingerprint)
@@ -1437,7 +1487,7 @@ class Metadata(val data: ByteArray, version: Double? = null) {
         add("digest.stringLiterals",
             sha256Of(stringLiterals.joinToString("\u0000").toByteArray(Charsets.UTF_8)))
         add("digest.typeDefs",
-            sha256Of(typeDefs.joinToString("\n") { it.raw.joinToString(",") }.toByteArray(Charsets.UTF_8)))
+            sha256Of(typeDefs.joinToString("\n") { typeDefValues(it).joinToString(",") }.toByteArray(Charsets.UTF_8)))
         add("digest.methods",
             sha256Of(methods.joinToString("\n") { it.raw.joinToString(",") }.toByteArray(Charsets.UTF_8)))
         add("digest.fields",

@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "dev.mbrx.il2cppdumper"
+    namespace = "com.nnk218.il2cppdumper"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.mbrx.il2cppdumper"
+        applicationId = "com.nnk218.il2cppdumper"
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
     }
 
     buildFeatures {
@@ -58,4 +58,16 @@ dependencies {
     implementation(libs.libsu.core)
 
     testImplementation(libs.junit)
+}
+
+android {
+    testOptions {
+        unitTests {
+            all { test ->
+                // SectionHelper reverse index builds a multi-million-entry map
+                // over the 90 MB lib fixtures; keep the worker heap generous.
+                test.maxHeapSize = "2048m"
+            }
+        }
+    }
 }

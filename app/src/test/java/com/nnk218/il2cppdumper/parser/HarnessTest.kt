@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.parser
+package com.nnk218.il2cppdumper.parser
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,22 +24,8 @@ class HarnessTest {
 
     private val RESOURCE_HINT = "fixtures/goldens missing: run scripts/sync_fixtures.sh and scripts/make_golden.sh"
 
-    private fun resourcesDir(): File {
-        System.getProperty("parser.resources")?.let { return File(it) }
-        val cwd = File("").absoluteFile
-        for (rel in listOf("src/test/resources", "app/src/test/resources")) {
-            val f = File(cwd, rel)
-            if (f.isDirectory) return f
-        }
-        return File(cwd, "src/test/resources")
-    }
-
-    private fun pairDir(name: String): File = File(File(resourcesDir(), "pairs"), name)
-
-    private fun goldDir(name: String): File = File(File(resourcesDir(), "gold"), name)
-
     private fun assertWellFormedPair(name: String, metadataSize: Int) {
-        val dir = pairDir(name)
+        val dir = TestHarness.pairDir(name)
         val meta = File(dir, "global-metadata.dat")
         val bin = File(dir, "libil2cpp.so")
         assumeTrue("$RESOURCE_HINT (missing pair '$name')", meta.isFile && bin.isFile)
@@ -66,7 +52,7 @@ class HarnessTest {
     fun undyingHeroPairIsWellFormed() = assertWellFormedPair("undyinghero", 13247540)
 
     private fun manifestValue(name: String, key: String): Int {
-        val text = File(goldDir(name), "manifest.json").readText()
+        val text = File(TestHarness.goldDir(name), "manifest.json").readText()
         val m = Regex("\"$key\"\\s*:\\s*(\\d+)").find(text)
             ?: error("key '$key' missing from $name/manifest.json")
         return m.groupValues[1].toInt()
@@ -75,7 +61,7 @@ class HarnessTest {
     @Test
     fun oracleGoldensMatchKnownCounts() {
         for ((name, expected) in EXPECTED) {
-            val manifestFile = File(goldDir(name), "manifest.json")
+            val manifestFile = File(TestHarness.goldDir(name), "manifest.json")
             assumeTrue("$RESOURCE_HINT (missing gold '$name')", manifestFile.isFile)
 
             val actual = Manifest(
@@ -93,7 +79,7 @@ class HarnessTest {
     @Test
     fun oracleGoldensHaveExpectedArtifacts() {
         for (name in EXPECTED.keys) {
-            val gold = goldDir(name)
+            val gold = TestHarness.goldDir(name)
             assumeTrue("$RESOURCE_HINT (missing gold '$name')", gold.isDirectory)
             for (artifact in listOf("script.json", "stringliteral.json", "Strings.txt", "dump.cs")) {
                 val f = File(gold, artifact)

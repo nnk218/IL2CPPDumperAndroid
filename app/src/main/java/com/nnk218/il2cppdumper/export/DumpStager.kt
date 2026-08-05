@@ -1,0 +1,73 @@
+package com.nnk218.il2cppdumper.export
+
+import android.content.Context
+import com.topjohnwu.superuser.Shell
+import java.io.File
+
+object DumpStager {
+
+    const val OUT_DIR = "out"
+
+    /** App-private dir holding root-staged copies of the dump pair. */
+    fun stagedDir(context: Context, packageName: String): File =
+        File(context.filesDir, "dumps/$packageName")
+
+    /**
+     * Copy the root-written dump pair from the Documents dump dir into
+     * app-private storage so the app process can read them without broad
+     * storage permissions. Returns the staged dir, or throws on failure.
+     */
+    fun stage(context: Context, packageName: String, dumpDir: File): File {
+        val staged = stagedDir(context, packageName)
+        staged.mkdirs()
+
+        val metadata = File(dumpDir, Exporter.EXPORT_METADATA)
+        val binary = File(dumpDir, Exporter.EXPORT_BINARY)
+        val dstMeta = File(staged, Exporter.EXPORT_METADATA)
+        val dstBin = File(staged, Exporter.EXPORT_BINARY)
+
+        if (!metadata.isFile) throw IllegalStateException("missing ${Exporter.EXPORT_METADATA} in dump dir")
+        if (!binary.isFile) throw IllegalStateException("missing ${Exporter.EXPORT_BINARY} in dump dir")
+
+        if (dstMeta.length() != metadata.length() || dstBin.length() != binary.length()) {
+            val cmd = buildString {
+                append("mkdir -p '").append(staged.absolutePath).append("' && ")
+                append("cp -f '").append(metadata.absolutePath).append("' '").append(dstMeta.absolutePath).append("' && ")
+                append("cp -f '").append(binary.absolutePath).append("' '").append(dstBin.absolutePath).append("' && ")
+                append("chmod 644 '").append(dstMeta.absolutePath).append("' '").append(dstBin.absolutePath).append('\'')
+            }
+            val res = Shell.cmd(cmd).exec()
+            if (!res.isSuccess) {
+                val err = res.err.filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "root copy failed" }
+                throw IllegalStateException(err)
+            }
+        }
+        if (!dstMeta.isFile || !dstBin.isFile) throw IllegalStateException("staged files missing")
+
+        val outDir = File(staged, OUT_DIR)
+        outDir.mkdirs()
+        return staged
+    }
+
+    /**
+     * Copy the parsed outputs from app-private storage into the user-visible
+     * Documents dump dir (<dumpDir>/out) so they can be found in a file
+     * manager. The app process can't write there directly, so it goes through
+     * root like the scan helper. Throws on failure.
+     */
+    fun publishOutputs(packageName: String, dumpDir: File, staged: File) {
+        val stagedOut = File(staged, OUT_DIR)
+        if (!stagedOut.isDirectory) throw IllegalStateException("no parse output to publish")
+        val dstOut = File(dumpDir, OUT_DIR)
+        val cmd = buildString {
+            append("rm -rf '").append(dstOut.absolutePath).append("' && ")
+            append("cp -r '").append(stagedOut.absolutePath).append("' '").append(dstOut.absolutePath).append("' && ")
+            append("chmod -R a+rX '").append(dstOut.absolutePath).append('\'')
+        }
+        val res = Shell.cmd(cmd).exec()
+        if (!res.isSuccess) {
+            val err = res.err.filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "publish failed" }
+            throw IllegalStateException(err)
+        }
+    }
+}

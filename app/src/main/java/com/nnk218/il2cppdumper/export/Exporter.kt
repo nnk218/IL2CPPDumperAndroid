@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.export
+package com.nnk218.il2cppdumper.export
 
 import android.content.Context
 import android.content.Intent
@@ -8,9 +8,9 @@ import java.io.File
 
 object Exporter {
 
-    private const val EXPORT_ROOT = "Il2CppDumps"
-    private const val EXPORT_METADATA = "global-metadata.dat"
-    private const val EXPORT_BINARY = "libil2cpp.so"
+    const val EXPORT_ROOT = "Il2CppDumps"
+    const val EXPORT_METADATA = "global-metadata.dat"
+    const val EXPORT_BINARY = "libil2cpp.so"
 
     /** Where the scan/dump helper writes its outputs (as root). */
     fun documentsDumpDir(context: Context, packageName: String): File {

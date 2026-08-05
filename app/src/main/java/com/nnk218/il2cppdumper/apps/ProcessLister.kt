@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.apps
+package com.nnk218.il2cppdumper.apps
 
 import android.content.Context
 import android.content.pm.PackageManager

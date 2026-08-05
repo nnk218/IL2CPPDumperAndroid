@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.scan
+package com.nnk218.il2cppdumper.scan
 
 import android.content.Context
 import com.topjohnwu.superuser.Shell

@@ -1,4 +1,4 @@
-package dev.mbrx.il2cppdumper.maps
+package com.nnk218.il2cppdumper.maps
 
 import com.topjohnwu.superuser.Shell
 

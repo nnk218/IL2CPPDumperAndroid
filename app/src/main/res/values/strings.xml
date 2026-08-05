@@ -52,5 +52,35 @@
     <string name="bin_no">libil2cpp.so not mapped</string>
     <string name="bin_error">Dump error: %1$s</string>
 
+    <string name="parse_button">Parse dumps</string>
+    <string name="parse_ready">Dumps present — ready to parse</string>
+    <string name="parse_not_ready">Scan metadata + dump binary first</string>
+    <string name="parse_phase_metadata">Loading metadata</string>
+    <string name="parse_phase_binary">Loading binary</string>
+    <string name="parse_phase_registrations">Locating registrations</string>
+    <string name="parse_phase_context">Decoding context</string>
+    <string name="parse_phase_script">Building script.json</string>
+    <string name="parse_phase_dump_cs">Writing dump.cs</string>
+    <string name="parse_phase_dummy_dll">Writing DummyDll</string>
+    <string name="parse_progress">%1$s… %2$d%%</string>
+    <string name="parse_ok">Parsed to %1$s</string>
+    <string name="parse_counts">%1$d methods · %2$d strings · %3$d metadata · %4$d metaMethods · %5$d addresses</string>
+    <string name="parse_error">Parse error: %1$s</string>
+
     <string name="export_share">Share</string>
+
+    <string name="win_minimize">Minimize to floating icon</string>
+    <string name="win_maximize">Maximize to full screen</string>
+    <string name="win_close">Close</string>
+    <string name="win_title">IL2CPP Dump</string>
+    <string name="win_channel">Floating window</string>
+    <string name="win_notification">Running — tap the icon to restore</string>
+    <string name="close_confirm_title">Close IL2CPP Dump?</string>
+    <string name="close_confirm_text">Any in-progress parse will be cancelled. Are you sure you want to close the app?</string>
+    <string name="close_confirm_yes">Yes, close</string>
+    <string name="close_confirm_no">Cancel</string>
+    <string name="overlay_perm_title">Grant \"Display over other apps\"</string>
+    <string name="overlay_perm_message">The floating window is a core part of this tool. Grant the permission to enable minimize, maximize and the draggable bubble, then return here.</string>
+    <string name="overlay_perm_grant">Grant permission</string>
+    <string name="overlay_perm_hint">You will return here automatically after granting. The main menu unlocks once permission is granted.</string>
 </resources>
