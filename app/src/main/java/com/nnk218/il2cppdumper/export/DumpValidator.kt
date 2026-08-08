@@ -42,7 +42,11 @@ object DumpValidator {
 
         val headLen = minOf(size, 512L).toInt()
         val head = ByteArray(headLen)
-        RandomAccessFile(f, "r").use { it.readFully(head) }
+        try {
+            RandomAccessFile(f, "r").use { it.readFully(head) }
+        } catch (e: Exception) {
+            return listOf("cannot read global-metadata.dat: ${e.message ?: e.javaClass.simpleName}")
+        }
 
         val magic = leU32(head, 0)
         if (magic != METADATA_MAGIC) {
@@ -69,34 +73,38 @@ object DumpValidator {
         if (size < 64) return listOf("libil2cpp.so too small ($size bytes)")
 
         val errors = ArrayList<String>()
-        RandomAccessFile(f, "r").use { raf ->
-            val ehdr = ByteArray(64)
-            raf.readFully(ehdr)
+        try {
+            RandomAccessFile(f, "r").use { raf ->
+                val ehdr = ByteArray(64)
+                raf.readFully(ehdr)
 
-            val magic = leU32(ehdr, 0)
-            if (magic != ELF_MAGIC.toLong()) {
-                return listOf("libil2cpp.so is not an ELF file")
-            }
-            if (ehdr[4].toInt() != 2) errors.add("only 64-bit ELF supported")
-            val machine = leU16(ehdr, 18)
-            if (machine != AARCH64 && machine != X86_64) {
-                errors.add("unsupported ELF machine $machine (expected AArch64 or x86-64)")
-            }
-            val ePhentsize = leU16(ehdr, 54)
-            val ePhnum = leU16(ehdr, 56)
-            val eShentsize = leU16(ehdr, 58)
-            val eShnum = leU16(ehdr, 60)
+                val magic = leU32(ehdr, 0)
+                if (magic != ELF_MAGIC.toLong()) {
+                    return listOf("libil2cpp.so is not an ELF file")
+                }
+                if (ehdr[4].toInt() != 2) errors.add("only 64-bit ELF supported")
+                val machine = leU16(ehdr, 18)
+                if (machine != AARCH64 && machine != X86_64) {
+                    errors.add("unsupported ELF machine $machine (expected AArch64 or x86-64)")
+                }
+                val ePhentsize = leU16(ehdr, 54)
+                val ePhnum = leU16(ehdr, 56)
+                val eShentsize = leU16(ehdr, 58)
+                val eShnum = leU16(ehdr, 60)
 
-            // The parser reads fixed-size (56/64 byte) headers using the
-            // declared entry size as the stride and breaks when an entry no
-            // longer fits — so truncated tables are tolerated. Only reject
-            // entry sizes that would make the fixed-size reads overlap.
-            if (ePhnum != 0 && ePhentsize < 56) {
-                errors.add("program header entry size too small ($ePhentsize)")
+                // The parser reads fixed-size (56/64 byte) headers using the
+                // declared entry size as the stride and breaks when an entry no
+                // longer fits — so truncated tables are tolerated. Only reject
+                // entry sizes that would make the fixed-size reads overlap.
+                if (ePhnum != 0 && ePhentsize < 56) {
+                    errors.add("program header entry size too small ($ePhentsize)")
+                }
+                if (eShnum != 0 && eShentsize < 64) {
+                    errors.add("section header entry size too small ($eShentsize)")
+                }
             }
-            if (eShnum != 0 && eShentsize < 64) {
-                errors.add("section header entry size too small ($eShentsize)")
-            }
+        } catch (e: Exception) {
+            return listOf("cannot read libil2cpp.so: ${e.message ?: e.javaClass.simpleName}")
         }
         return errors
     }

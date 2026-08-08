@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install NDK (pinned to ndkVersion)
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Point SDK for the build
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Compile + run JVM tests
+        run: ./gradlew test --stacktrace
+
+      - name: Native parser anti-drift check
+        run: ./scripts/verify_native.sh
+
+      - name: Build release APK (debug-keystore fallback)
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Assert no secrets/signing material are committed
+        run: |
+          set -e
+          for f in $(git ls-files); do
+            case "$f" in
+              *.jks|*.keystore|*.p12|local.properties|keystore.properties|*.hprof) echo "blocked: $f"; exit 1 ;;
+            esac
+          done
+          if git grep -qI -iE "BEGIN (RSA|OPENSSH|EC )?PRIVATE KEY|ghp_[A-Za-z0-9]{20,}" -- ':!*.md'; then
+            echo "credential-looking content found in tracked files"; exit 1
+          fi
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: il2cpp-dumper-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

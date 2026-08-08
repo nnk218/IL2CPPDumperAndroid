@@ -83,8 +83,12 @@ class DumpWorkflow(private val context: Context) {
         }
         // Validation layer: fail clearly before any parse work on invalid
         // artifacts (metadata magic/version, ELF structure, header tables).
-        val validationError = withContext(Dispatchers.IO) {
-            DumpValidator.validateDir(sourceDir).firstOrNull()
+        // Defensive: unreadable artifacts (e.g. root-owned dump files) surface
+        // as a parseError instead of crashing the app.
+        val validationError = try {
+            withContext(Dispatchers.IO) { DumpValidator.validateDir(sourceDir).firstOrNull() }
+        } catch (e: Exception) {
+            "cannot read dump artifacts: ${e.message ?: e.javaClass.simpleName}"
         }
         if (validationError != null) {
             _state.update { it.copy(parsing = false, parseError = validationError) }

@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.nnk218.il2cppdumper"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.nnk218.il2cppdumper"
@@ -23,6 +24,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     externalNativeBuild {
@@ -41,17 +43,35 @@ android {
     }
 
     signingConfigs {
+        // Release signing is injected from CI secrets / local gradle.properties
+        // (RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS,
+        // RELEASE_KEY_PASSWORD). Without them we fall back to the local debug
+        // keystore so `assembleRelease` still works out of the box for dev
+        // builds — that APK is NOT suitable for distribution.
         create("release") {
-            storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            val storeFileProp = providers.gradleProperty("RELEASE_STORE_FILE").orNull
+            if (storeFileProp != null) {
+                storeFile = file(storeFileProp)
+                storePassword = providers.gradleProperty("RELEASE_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("RELEASE_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("RELEASE_KEY_PASSWORD").get()
+            } else {
+                storeFile = file("${System.getProperty("user.home")}/.android/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.getByName("release")
         }
     }

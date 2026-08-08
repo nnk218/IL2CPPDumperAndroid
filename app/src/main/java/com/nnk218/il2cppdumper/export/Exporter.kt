@@ -27,7 +27,15 @@ object Exporter {
         }
     }
 
-    /** Where the scan/dump helper writes its outputs (as root). */
+    /**
+     * Where the scan/dump helper writes its outputs (as root).
+     *
+     * NOTE: only [dumpRoot] with `rootAvailable = false` (the app-private
+     * external dir) is usable as a dump/parse location. Files the root helper
+     * creates in the public Documents dir are `0660 root:everybody` on the
+     * FUSE layer and unreadable by the app uid, so [dumpRoot] with
+     * `rootAvailable = true` must not be used as a working dir.
+     */
     fun documentsDumpDir(context: Context, packageName: String, rootAvailable: Boolean = true): File =
         File(dumpRoot(context, rootAvailable), packageName)
 

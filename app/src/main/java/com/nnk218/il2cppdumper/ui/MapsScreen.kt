@@ -2,6 +2,7 @@ package com.nnk218.il2cppdumper.ui
 
 import android.app.Activity
 import android.content.Intent
+import com.nnk218.il2cppdumper.util.L
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,12 +77,13 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         rootAvailable = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
     }
-    // Imported dumps (no pids) live in the app-private dump root regardless of
-    // root status; running apps use the root-visible Documents dir when root
-    // is available.
-    val isImported = app.pids.isEmpty()
-    val outDir = remember(context, app.packageName, rootAvailable, isImported) {
-        Exporter.documentsDumpDir(context, app.packageName, rootAvailable && !isImported)
+    // Every dump (root or imported) lands in the app-private external dump
+    // root: the root helper writes to a /data/local/tmp staging dir and the app
+    // copies the pair here, so all files are app-owned and readable. The public
+    // Documents dir is not writable without MANAGE_EXTERNAL_STORAGE and files
+    // created there by root are unreadable by the app (0660 root:everybody).
+    val outDir = remember(context, app.packageName) {
+        File(Exporter.dumpRoot(context, false), app.packageName)
     }
 
     LaunchedEffect(scanTick, pid) {
@@ -110,7 +112,7 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         val currentPid = pid
         regions = if (currentPid == null) null else try {
             withContext(Dispatchers.IO) { com.nnk218.il2cppdumper.maps.MemoryMaps.readRegions(currentPid) }.also {
-                android.util.Log.d(TAG, "maps pid=$currentPid regions=${it?.size}")
+                L.d(TAG, "maps pid=$currentPid regions=${it?.size}")
             }
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName

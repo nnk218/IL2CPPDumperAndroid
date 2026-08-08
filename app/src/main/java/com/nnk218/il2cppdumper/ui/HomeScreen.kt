@@ -1,6 +1,7 @@
 package com.nnk218.il2cppdumper.ui
 
 import android.net.Uri
+import com.nnk218.il2cppdumper.util.L
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -95,15 +96,11 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
             importCopyError = workflow.importPair(metaUri, binUri)
             if (importCopyError == null) {
                 val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
-                // Publish to the same root-visible Documents dir as the rooted
-                // flow when root is available, otherwise keep it app-private.
-                val rootNow = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
-                val publishDir = if (rootNow) {
-                    Exporter.documentsDumpDir(context, Exporter.IMPORT_PACKAGE, true)
-                } else {
-                    destDir
-                }
-                workflow.parse(Exporter.IMPORT_PACKAGE, destDir, publishDir)
+                // Publish next to the pair in the app-private dump root. The
+                // public Documents dir is not writable here (and root-created
+                // files there are unreadable by the app), so both root and
+                // non-root flows share this location.
+                workflow.parse(Exporter.IMPORT_PACKAGE, destDir, destDir)
             }
             importRefresh++
         }
@@ -144,7 +141,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
             appsError = e.message ?: e.javaClass.simpleName
             emptyList()
         }
-        android.util.Log.d(TAG, "home apps=${apps.size} ${apps.take(8).map { it.label }}")
+        L.d(TAG, "home apps=${apps.size} ${apps.take(8).map { it.label }}")
         appsLoading = false
     }
 
