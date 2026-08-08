@@ -53,7 +53,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.nnk218.il2cppdumper.AppRoot
+import com.nnk218.il2cppdumper.ui.AppRoot
 import com.nnk218.il2cppdumper.MainActivity
 import com.nnk218.il2cppdumper.R
 import com.nnk218.il2cppdumper.export.DumpStager
