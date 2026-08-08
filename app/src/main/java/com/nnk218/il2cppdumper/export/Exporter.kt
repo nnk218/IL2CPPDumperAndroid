@@ -15,6 +15,8 @@ object Exporter {
     const val EXPORT_METADATA = "global-metadata.dat"
     const val EXPORT_BINARY = "libil2cpp.so"
     const val FRIDA_SCRIPT = "frida_hooks.js"
+    /** Synthetic package used for manual (non-root) imports without a package name. */
+    const val IMPORT_PACKAGE = "imported"
 
     /** Root dump root (public Documents) or app-private dir when root is absent. */
     fun dumpRoot(context: Context, rootAvailable: Boolean): File {

@@ -252,30 +252,20 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     var status by remember { mutableStateOf<RootStatus>(RootStatus.Checking) }
     var apps by remember { mutableStateOf<List<RunningApp>>(emptyList()) }
 
-    // non-root manual import
+    // non-root manual import: two slots (metadata + binary), no package name
     var importRefresh by remember { mutableIntStateOf(0) }
-    var importDialogPkg by remember { mutableStateOf<String?>(null) }
-    var pendingMetaUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingMeta by remember { mutableStateOf<Uri?>(null) }
+    var pendingBin by remember { mutableStateOf<Uri?>(null) }
+    var pendingMetaName by remember { mutableStateOf<String?>(null) }
+    var pendingBinName by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
-    val binaryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val pkg = importDialogPkg ?: return@rememberLauncherForActivityResult
-        val meta = pendingMetaUri
-        pendingMetaUri = null
-        importDialogPkg = null
-        if (uri == null || meta == null) return@rememberLauncherForActivityResult
-        val destDir = File(Exporter.dumpRoot(context, false), pkg)
-        val ok = copyUriToFile(context, meta, File(destDir, Exporter.EXPORT_METADATA)) &&
-            copyUriToFile(context, uri, File(destDir, Exporter.EXPORT_BINARY))
-        importError = if (ok) null else context.getString(R.string.import_failed, pkg)
-        importRefresh++
-    }
     val metadataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            pendingMetaUri = uri
-            binaryPicker.launch(arrayOf("*/*"))
-        } else {
-            importDialogPkg = null
-        }
+        pendingMeta = uri
+        pendingMetaName = uri?.let { queryDisplayName(context, it) }
+    }
+    val binaryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingBin = uri
+        pendingBinName = uri?.let { queryDisplayName(context, it) }
     }
     val imported = remember(importRefresh) {
         val root = Exporter.dumpRoot(context, false)
@@ -285,10 +275,14 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                 val meta = File(dir, Exporter.EXPORT_METADATA)
                 val bin = File(dir, Exporter.EXPORT_BINARY)
                 if (meta.isFile && bin.isFile) {
-                    val label = try {
-                        context.packageManager.getApplicationInfo(dir.name, 0).loadLabel(context.packageManager).toString()
-                    } catch (_: Exception) {
-                        dir.name
+                    val label = if (dir.name == Exporter.IMPORT_PACKAGE) {
+                        context.getString(R.string.imported_label)
+                    } else {
+                        try {
+                            context.packageManager.getApplicationInfo(dir.name, 0).loadLabel(context.packageManager).toString()
+                        } catch (_: Exception) {
+                            dir.name
+                        }
                     }
                     RunningApp(dir.name, label, emptyList())
                 } else null
@@ -391,27 +385,87 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
             AppRow(app = app, onClick = { onOpenApp(app) })
         }
         item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.import_dumps_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.import_metadata_label),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = pendingMetaName ?: stringResource(R.string.import_not_selected),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Button(onClick = { metadataPicker.launch(arrayOf("*/*")) }) {
+                            Text(text = stringResource(R.string.import_pick))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.import_binary_label),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = pendingBinName ?: stringResource(R.string.import_not_selected),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Button(onClick = { binaryPicker.launch(arrayOf("*/*")) }) {
+                            Text(text = stringResource(R.string.import_pick))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val canImport = pendingMeta != null && pendingBin != null
+                    Button(
+                        onClick = {
+                            val meta = pendingMeta
+                            val bin = pendingBin
+                            if (meta != null && bin != null) {
+                                val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
+                                val ok = copyUriToFile(context, meta, File(destDir, Exporter.EXPORT_METADATA)) &&
+                                    copyUriToFile(context, bin, File(destDir, Exporter.EXPORT_BINARY))
+                                importError = if (ok) null else context.getString(R.string.import_failed, Exporter.IMPORT_PACKAGE)
+                                pendingMeta = null
+                                pendingBin = null
+                                pendingMetaName = null
+                                pendingBinName = null
+                                importRefresh++
+                            }
+                        },
+                        enabled = canImport,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = stringResource(R.string.import_do))
+                    }
+                    val impErr2 = importError
+                    if (impErr2 != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.error_prefix, impErr2),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusColors.Denied,
+                        )
+                    }
+                }
+            }
+        }
+        item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.imported_dumps, imported.size),
                     style = MaterialTheme.typography.titleMedium,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Button(onClick = { importDialogPkg = "" }) {
-                    Text(text = stringResource(R.string.import_dumps))
-                }
-            }
-        }
-        val impErr = importError
-        if (impErr != null) {
-            item {
-                Text(
-                    text = stringResource(R.string.error_prefix, impErr),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = StatusColors.Denied,
                 )
             }
         }
@@ -427,38 +481,6 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                 AppRow(app = app, onClick = { onOpenApp(app) })
             }
         }
-    }
-
-    val dialogPkg = importDialogPkg
-    if (dialogPkg != null) {
-        var text by remember(dialogPkg) { mutableStateOf(dialogPkg) }
-        AlertDialog(
-            onDismissRequest = { importDialogPkg = null },
-            title = { Text(text = stringResource(R.string.import_pkg_title)) },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text(text = stringResource(R.string.import_pkg_hint)) },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val pkg = text.trim().lowercase()
-                    importDialogPkg = pkg
-                    if (pkg.isNotEmpty()) {
-                        importError = null
-                        metadataPicker.launch(arrayOf("*/*"))
-                    }
-                }) { Text(text = stringResource(R.string.import_pkg_ok)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { importDialogPkg = null }) {
-                    Text(text = stringResource(R.string.import_pkg_cancel))
-                }
-            },
-        )
     }
 }
 
@@ -1039,6 +1061,17 @@ private fun copyUriToFile(context: Context, uri: Uri, dest: File): Boolean {
         } != null
     } catch (_: Exception) {
         false
+    }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String? {
+    return try {
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 

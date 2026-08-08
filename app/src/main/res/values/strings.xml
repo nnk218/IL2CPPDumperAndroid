@@ -68,14 +68,16 @@
     <string name="parse_error">Parse error: %1$s</string>
 
     <string name="export_share">Share</string>
-    <string name="import_dumps">Import dumps</string>
+    <string name="import_dumps_title">Import dump (non-root)</string>
+    <string name="import_metadata_label">1. Metadata — global-metadata.dat</string>
+    <string name="import_binary_label">2. Binary — libil2cpp.so</string>
+    <string name="import_pick">Pick file</string>
+    <string name="import_not_selected">Not selected</string>
+    <string name="import_do">Import</string>
+    <string name="imported_label">Imported dump</string>
     <string name="imported_dumps">Imported dumps (%1$d)</string>
-    <string name="no_imports">No imported dumps yet — import a global-metadata.dat + libil2cpp.so pair to parse without root</string>
-    <string name="import_pkg_title">Import dump pair</string>
-    <string name="import_pkg_hint">Package name (e.g. com.example.game)</string>
-    <string name="import_pkg_ok">OK</string>
-    <string name="import_pkg_cancel">Cancel</string>
-    <string name="import_failed">Import to %1$s failed</string>
+    <string name="no_imports">No imported dumps yet — pick a global-metadata.dat + libil2cpp.so pair to parse without root</string>
+    <string name="import_failed">Import failed: %1$s</string>
     <string name="requires_root">Scan/dump require root — import a dump pair from the home screen instead</string>
 
     <string name="win_minimize">Minimize to floating icon</string>
