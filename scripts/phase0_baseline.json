@@ -1,0 +1,100 @@
+{
+  "phase": 0,
+  "purpose": "Safe refactoring baseline: oracle gold hashes + behavior snapshot. Compare after each refactor phase.",
+  "gitCommit": "82d55c44877fa55d0dd2f6106350ed0b9e0af65b",
+  "toolchain": {
+    "kotlin": "2.3.21",
+    "agp": "9.3.1",
+    "gradle": "9.6.1",
+    "ndk": "28.2.13676358"
+  },
+  "testBaseline": {
+    "totalTests": 24,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "verifyNative": "5 fixtures, 0 failures (all outputs byte-identical to golds)"
+  },
+  "games": {
+    "com.game.tiny.knightfall.idle.rpg": {
+      "game": "com.game.tiny.knightfall.idle.rpg",
+      "script.json": "b6bea8960b62dd1a10881c7009a7a870c66fb585961f8f3d0e92a9a927e8f173",
+      "stringliteral.json": "01beab041c2d5307c5b6f4d7b1032f91f3dda7a0c5ce9f0fd16b51a66b2ad3b8",
+      "Strings.txt": "6f59bbad987c001bc9fb566f181fdeffea85b258d3405b24f4f969b83933564a",
+      "dump.cs": "ffbbecac6878139dc80dc4770b7ac8734eb7d4fd3d00f1fcfd01c50fa6507451",
+      "dummyDllFiles": 87,
+      "dummyDllSha": "140f1ce910bde95880c396fe7e7d8ad0f36c0cf273462d9e1ca4ff5fc3e459d0",
+      "counts": {
+        "methods": 160636,
+        "strings": 12680,
+        "metadata": 8144,
+        "metaMethods": 18903,
+        "addresses": 177709
+      }
+    },
+    "com.loadcomplete.minitales": {
+      "game": "com.loadcomplete.minitales",
+      "script.json": "596b88e74fb3df1387f1184ea5602e6f60922f617866879671778de02f4fceec",
+      "stringliteral.json": "00eadc98ac97b7cda1cf162fbb5debb7ec8fae7a6b2f9cb676c1f2a65c3320dc",
+      "Strings.txt": "85aa8730d834b05a00fe152e74f5ccb30748cde233e70fb2e952d9a609c65f76",
+      "dump.cs": "bea98baea602b31344c2557aabaf4e9a68b214ccff25aa49f4981f2a70e07906",
+      "dummyDllFiles": 99,
+      "dummyDllSha": "d153615a1833a11a807d8e0343c7cb97de194401a18b45bae7129c2bc487bcd0",
+      "counts": {
+        "methods": 214588,
+        "strings": 12337,
+        "metadata": 8174,
+        "metaMethods": 25201,
+        "addresses": 235580
+      }
+    },
+    "com.multicastgames.devour": {
+      "game": "com.multicastgames.devour",
+      "script.json": "c91270afb321b2c34e1232d210f7ea0017702dadefa6e273762df107c582535f",
+      "stringliteral.json": "91fffcf88ee0badb84bba3e81ead4447c3fd0d9957a05c9846c56c78eb005c15",
+      "Strings.txt": "da0de5721ec430ba8908a225a2efccd0a7e81c8fe128cc54a57a84e55e7dafed",
+      "dump.cs": "9b18c455218683968dffa5706ae9e6e65f71ed9a225e55d7f723ea7a52138e13",
+      "dummyDllFiles": 125,
+      "dummyDllSha": "582427288ce813cae0b2c0815735a1c81f2ef89d5a213f7e4a845bbbd57b604f",
+      "counts": {
+        "methods": 94843,
+        "strings": 14394,
+        "metadata": 9540,
+        "metaMethods": 20492,
+        "addresses": 104369
+      }
+    },
+    "com.pikpok.bbl.play": {
+      "game": "com.pikpok.bbl.play",
+      "script.json": "4713a5b1b448e1f221e520bd1317232eb35a25883e28aaf79a8232b75be32af1",
+      "stringliteral.json": "8401ff466707085fa9076a357d9773892a0540986b51297d2178be6516c44f50",
+      "Strings.txt": "f4e655ab9d017c5813bdbcc68046484082eb945725da73b7e56831d5ac5bd511",
+      "dump.cs": "5f59572e0211760c0331b7c95cbfdceaabc67b20bdd693f1cf6462d23da5f353",
+      "dummyDllFiles": 115,
+      "dummyDllSha": "d47d480b4ffc9aa04cd1bea0bdb4b02ddbfaafb0ffcb10871585bf203fbb7865",
+      "counts": {
+        "methods": 195379,
+        "strings": 16045,
+        "metadata": 9067,
+        "metaMethods": 19137,
+        "addresses": 219272
+      }
+    },
+    "undyinghero": {
+      "game": "undyinghero",
+      "script.json": "02d841458639c1d0f202e55c590b3a02509c5bbb70f80349f38c71cdb9a5ce3c",
+      "stringliteral.json": "51ffe209a02373e10311745728b66d62bf2f17f0f161533787ede3ea378920a3",
+      "Strings.txt": "1987a8f71210913dbdeef45077045161d20930631f526a92b2be13237f4e3652",
+      "dump.cs": "939033099c5aa0963155a706a13fa1b986914e66de0dc9e14983a069a3d39cf7",
+      "dummyDllFiles": 105,
+      "dummyDllSha": "2d807bf7e54324fcd9640ec1eaafa7c5243b0af86db8c0a5e39802aa0c042888",
+      "counts": {
+        "methods": 184660,
+        "strings": 18268,
+        "metadata": 12783,
+        "metaMethods": 26535,
+        "addresses": 205771
+      }
+    }
+  }
+}
