@@ -1,0 +1,35 @@
+# AGENTS.md
+
+On-device IL2CPP dumper for rooted Android. Kotlin + Compose app (single `:app` module, namespace `com.nnk218.il2cppdumper`); AGP 9.3.1 with built-in Kotlin plugin, Gradle wrapper 9.6.1, SDK at `/opt/android-sdk` (`local.properties`). No CI, no pre-commit hooks.
+
+## Commands
+
+- Build release APK: `./gradlew assembleRelease` (signed with the debug keystore at `~/.android/debug.keystore`)
+- Run JVM conformance suite: `./gradlew test` (single module: add `--tests "com.nnk218.il2cppdumper.parser.ParserConformanceTest"` to filter)
+- Regenerate test data:
+  1. `scripts/sync_fixtures.sh <game-dir>...` — copies `global-metadata.dat` + `libil2cpp.so` into `app/src/test/resources/pairs/<name>/`
+  2. `scripts/make_golden.sh [path/to/dump_game.py]` — runs the PC oracle and writes `gold/<name>/`
+
+## Test data gotchas (critical)
+
+- `app/src/test/resources/pairs/` and `gold/` are **gitignored** and large (90 MB libs). A fresh clone has none.
+- Conformance tests use `assumeTrue`, so `./gradlew test` **passes silently green when fixtures are missing** — a green run proves nothing unless the fixture dirs exist. Check `app/src/test/resources/pairs/` has the 5 games before trusting results.
+- The PC oracle is the sibling Python repo `il2cpp_dumper` at `../il2cpp_dumper/dumpers/dump_game.py` (that's `make_golden.sh`'s default; `il2cpp_dumper/docs/PORT_PLAN.md` is the port plan).
+- `HarnessTest` hardcodes exact output-count manifests for `com.loadcomplete.minitales` and `undyinghero`. Regenerating goldens with a different oracle version (or adding fixtures) can break it intentionally — update `EXPECTED` if you changed the oracle.
+- Test workers are capped at 2048m heap (SectionHelper builds multi-million-entry maps over the fixtures); keep that in `app/build.gradle.kts` if you change it.
+- `parser.resources` JVM system property overrides the test-resources dir lookup in `TestHarness`.
+
+## Golden rule: byte-identical parity with the oracle
+
+`app/src/main/java/com/nnk218/il2cppdumper/parser/` is a Kotlin port of `dump_game.py`'s core. Outputs (`script.json`, `stringliteral.json`, `Strings.txt`, `dump.cs`, `DummyDll/*.cs`) must stay **byte-for-byte identical** to the PC oracle — this is the whole point of the repo. Never "prettify", reformat, or "fix" output. Verified against 5 games (4× il2cpp v31 + 1× v39).
+
+Parse flow (mirrors `TestHarness.runPipeline`): `Metadata` → `Elf64Binary.applyRelocations` → `symbolSearch` (fallback `SectionHelper.findCodeRegistration`/`findMetadataRegistration` → `autoPlusInit`) → `init` → `Il2CppContext` → `Parser`.
+
+## Structure / quirks
+
+- `app/src/main/cpp/` holds all native code. `scanmem.cpp` is the root memory-scan helper (build with `app/src/main/cpp/build.sh`, which stages the ARM64 binary into `app/src/main/assets/scanmem`; it's kept extractable via `noCompress += "scanmem"`). The rest (`elf.cpp`, `metadata.cpp`, `specs.cpp`, `context.cpp`, `sectionhelper.cpp`, `json.cpp`, `buildscript.cpp`, `dumpcs.cpp`, `parser.cpp`, `sha256.cpp`, `utf8.cpp` + `jni_wrapper.cpp`) is the **complete C++ port of the parser** (`Metadata.kt` → `Parser.kt`), built as `libil2cppnative` via `externalNativeBuild` (CMake) and exposed to Kotlin through `com.nnk218.il2cppdumper.native.NativeParser` (`symbolSearch`, `applyRelocations`, `elfFingerprint`, `metadataFingerprint`, `metadataSummary`, and the full path-based `parse`). The port is verified byte-for-byte against the oracle on all 5 fixtures: every output (script.json, stringliteral.json, Strings.txt, dump.cs, DummyDll/*.cs) matches — keep it that way if you touch it. `Parser.parse` has an opt-in `ParseConfig(useNative = true)` that routes through the native backend; **`MainActivity` sets it to true** (the app parses natively), while the JVM conformance tests keep the default false so they never load JNI. Note the native path only reports coarse progress (no per-phase fractions). Building the APK now requires an NDK; `28.2.13676358` is installed.
+- Packages: `apps/` running-app detection, `bubble/` floating window (BubbleService, foreground specialUse; also hosts the live dump search index `DumpSearch` + Frida `.js` export), `export/` staging to `Documents/Il2CppDumps/<pkg>/out/` + Frida script generation (`Exporter.writeFridaScript`), `maps/` /proc/pid/maps reader, `parser/` oracle port (plus `ElfFingerprint`, a Kotlin port of `scripts/elf_fingerprint.py`), `root/` libsu, `scan/` scanmem runner.
+- `MainActivity.kt` is a ~36 KB single file holding most of the UI.
+- Gradle configuration cache is enabled; version catalog is `gradle/libs.versions.toml`.
+- Device verification requires a rooted device (API 24+) with "Display over other apps" granted; the UI stays locked until that permission is given.
+- Commit history uses milestone-prefixed messages (`M0:`, `M1-M4:`, `M4b Phase 2:`) — keep that style for new commits.

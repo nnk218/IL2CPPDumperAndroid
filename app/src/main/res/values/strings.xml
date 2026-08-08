@@ -73,6 +73,8 @@
     <string name="win_maximize">Maximize to full screen</string>
     <string name="win_close">Close</string>
     <string name="win_title">IL2CPP Dump</string>
+    <string name="win_search_hint">Search methods / classes (parse first)</string>
+    <string name="export_frida">Frida</string>
     <string name="win_channel">Floating window</string>
     <string name="win_notification">Running — tap the icon to restore</string>
     <string name="close_confirm_title">Close IL2CPP Dump?</string>

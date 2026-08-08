@@ -16,16 +16,25 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Environment
 import android.os.IBinder
 import android.os.Process
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.TextView
+import android.widget.AbsListView
+import android.widget.ArrayAdapter
+import android.text.Editable
+import android.text.TextWatcher
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +56,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nnk218.il2cppdumper.AppRoot
 import com.nnk218.il2cppdumper.MainActivity
 import com.nnk218.il2cppdumper.R
+import com.nnk218.il2cppdumper.export.DumpStager
+import com.nnk218.il2cppdumper.export.Exporter
+import com.nnk218.il2cppdumper.export.FridaHook
+import java.io.File
 import kotlin.math.abs
 
 class BubbleService : Service() {
@@ -62,6 +75,9 @@ class BubbleService : Service() {
     private var panelH = 0
     private var panelX = 0
     private var panelY = 0
+    private var searchBar: EditText? = null
+    private var resultsList: ListView? = null
+    private var composeView: ComposeView? = null
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -184,10 +200,20 @@ class BubbleService : Service() {
             y = if (panelY > 0) panelY else dp(80)
         }
 
-        val frame = FrameLayout(this).apply {
+        val frame = PanelFrame(this).apply {
             setViewTreeLifecycleOwner(owners)
             setViewTreeViewModelStoreOwner(owners)
             setViewTreeSavedStateRegistryOwner(owners)
+            // System back while the keyboard is up should just close it, not
+            // leave the panel (overlay windows don't route back to the activity).
+            backInterceptor = {
+                if (searchBar?.hasFocus() == true) {
+                    hideSearchKeyboard()
+                    true
+                } else {
+                    false
+                }
+            }
         }
 
         val bar = LinearLayout(this).apply {
@@ -208,6 +234,46 @@ class BubbleService : Service() {
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, barH))
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(0xFF222222.toInt())
+        }
+        searchBar = SearchEditText(this).apply {
+            hint = getString(R.string.win_search_hint)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0x88FFFFFF.toInt())
+            setBackgroundColor(0)
+            setSingleLine(true)
+            setPadding(dp(8), 0, dp(8), 0)
+            setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                    hideSearchKeyboard()
+                    true
+                } else false
+            }
+            // Back key while the IME is up arrives here first (onKeyPreIme),
+            // even for overlay windows. Close the keyboard and consume it.
+            onBackPreIme = { hideSearchKeyboard() }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    DumpSearch.setQuery(s?.toString() ?: "")
+                    applySearchResults()
+                }
+            })
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    DumpSearch.loadLatestAsync(dumpSearchRoot(), { _ -> applySearchResults() })
+                }
+            }
+        }
+        searchRow.addView(searchBar, LinearLayout.LayoutParams(0, dp(40), 1f))
+        searchRow.addView(barButton("\u2713") { hideSearchKeyboard() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        searchRow.addView(barButton(getString(R.string.export_frida)) { exportFrida() }, LinearLayout.LayoutParams(dp(64), dp(40)))
+        body.addView(searchRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)))
         val compose = ComposeView(this).apply {
             setViewTreeLifecycleOwner(owners)
             setViewTreeViewModelStoreOwner(owners)
@@ -222,7 +288,34 @@ class BubbleService : Service() {
                 }
             }
         }
+        composeView = compose
         body.addView(compose, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val searchAdapter = object : ArrayAdapter<DumpEntry>(
+            this@BubbleService,
+            android.R.layout.simple_list_item_1,
+            ArrayList<DumpEntry>(),
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val tv = super.getView(position, convertView, parent) as TextView
+                val e = getItem(position) ?: return tv
+                tv.text = if (e.rva != 0L) "${e.name}  (0x${e.rva.toString(16)})" else e.name
+                tv.setTextColor(Color.WHITE)
+                return tv
+            }
+        }
+        resultsList = ListView(this).apply {
+            visibility = View.GONE
+            adapter = searchAdapter
+            setOnItemClickListener { _, _, _, _ -> hideSearchKeyboard() }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {
+                    if (scrollState != AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+                        hideSearchKeyboard()
+                    }
+                }
+                override fun onScroll(v: AbsListView?, a: Int, b: Int, c: Int) {}
+            })
+        }.also { body.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)) }
         frame.addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         addCornerHandle(frame, lp, ResizeCorner.NW)
@@ -250,6 +343,9 @@ class BubbleService : Service() {
         }
         panel = null
         panelLp = null
+        searchBar = null
+        resultsList = null
+        composeView = null
     }
 
     private fun minimizePanel() {
@@ -417,6 +513,48 @@ class BubbleService : Service() {
             }
         }
 
+    // ------------------------------------------------------------------
+    // live dump search (DumpSearch index + this panel's EditText/ListView)
+    // ------------------------------------------------------------------
+
+    private fun dumpSearchRoot(): File {
+        val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        return File(docs, Exporter.EXPORT_ROOT)
+    }
+
+    private fun hideSearchKeyboard() {
+        searchBar?.let {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(it.windowToken, 0)
+            it.clearFocus()
+        }
+    }
+
+    private fun applySearchResults() {
+        val list = resultsList ?: return
+        val compose = composeView ?: return
+        val adapter = list.adapter as? ArrayAdapter<DumpEntry> ?: return
+        val res = DumpSearch.results()
+        adapter.clear()
+        for (e in res) adapter.add(e)
+        adapter.notifyDataSetChanged()
+        val active = DumpSearch.isQueryActive
+        list.visibility = if (active) View.VISIBLE else View.GONE
+        compose.visibility = if (active) View.GONE else View.VISIBLE
+    }
+
+    /** Export the current search results as a Frida .js and share it. */
+    private fun exportFrida() {
+        val hooks = DumpSearch.results()
+            .filter { it.rva != 0L }
+            .map { FridaHook(it.name, it.rva) }
+        val src = DumpSearch.sourceDir ?: return
+        if (hooks.isEmpty()) return
+        val script = Exporter.writeFridaScript(File(src, DumpStager.OUT_DIR), hooks)
+        val intent = Exporter.buildShareIntent(this, listOf(script))
+        if (intent != null) startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun dragListener(lp: WindowManager.LayoutParams): View.OnTouchListener {
         var downRawX = 0f
         var downRawY = 0f
@@ -488,6 +626,38 @@ class BubbleService : Service() {
                 }
                 else -> false
             }
+        }
+    }
+
+    // Search field that intercepts the back key while the IME is open. Overlay
+    // windows never see KEYCODE_BACK through the normal dispatch, but the
+    // system delivers it to the focused view's onKeyPreIme before handing it to
+    // the IME — so this is the reliable place to dismiss the keyboard.
+    private class SearchEditText(ctx: Context) : EditText(ctx) {
+        var onBackPreIme: (() -> Unit)? = null
+
+        override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+                onBackPreIme?.let {
+                    it()
+                    return true
+                }
+            }
+            return super.onKeyPreIme(keyCode, event)
+        }
+    }
+
+    // Root of the floating panel; intercepts the system back key so it closes
+    // the keyboard (or lets callers handle it) instead of dropping to the app
+    // behind the overlay window.
+    private class PanelFrame(ctx: Context) : FrameLayout(ctx) {
+        var backInterceptor: (() -> Boolean)? = null
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+                backInterceptor?.let { if (it()) return true }
+            }
+            return super.dispatchKeyEvent(event)
         }
     }
 

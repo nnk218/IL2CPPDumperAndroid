@@ -22,6 +22,7 @@ data class ParseConfig(
     val dummyDll: Boolean = true,
     val dumpAttributes: Boolean = false,
     val dumpEvents: Boolean = false,
+    val useNative: Boolean = false,
 )
 
 data class ParseResult(
@@ -51,6 +52,23 @@ object Parser {
         config: ParseConfig = ParseConfig(),
         progress: ParseProgress? = null,
     ): ParseResult {
+        // Opt-in native backend: byte-identical C++ port of this pipeline
+        // (verified against the oracle golds). Default stays on the Kotlin
+        // parser so JVM conformance tests never touch JNI.
+        if (config.useNative) {
+            val counts = com.nnk218.il2cppdumper.native.NativeParser.parse(
+                binaryPath, metadataPath, outDir.absolutePath,
+                config.dumpCs, config.dummyDll, config.dumpAttributes, config.dumpEvents,
+            )
+            report(progress, ParsePhase.SCRIPT, 0.80f)
+            if (config.dumpCs) report(progress, ParsePhase.DUMP_CS, 0.92f)
+            if (config.dummyDll) report(progress, ParsePhase.DUMMY_DLL, 1.0f)
+            else report(progress, ParsePhase.DUMP_CS, 1.0f)
+            return ParseResult(
+                counts[0].toInt(), counts[1].toInt(), counts[2].toInt(),
+                counts[3].toInt(), counts[4].toInt(),
+            )
+        }
         report(progress, ParsePhase.METADATA, 0.02f)
         val meta = Metadata(File(metadataPath).readBytes())
 

@@ -437,7 +437,7 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
                         binaryPath = Exporter.binaryFile(staged).absolutePath,
                         metadataPath = Exporter.metadataFile(staged).absolutePath,
                         outDir = stagedOut,
-                        config = ParseConfig(),
+                        config = ParseConfig(useNative = true),
                         progress = ParseProgress { phase, fraction ->
                             val pct = (fraction * 100).toInt()
                             if (phase != lastParsePhase || pct != lastParsePct) {
