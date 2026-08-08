@@ -15,7 +15,7 @@ class DumpParserConformanceTest {
 
     @Test
     fun interfaceOutputsMatchGoldByteForByte() {
-        val parser = Parsers.provide()
+        val parser = Parsers.reference()
         val tmp = File(System.getProperty("java.io.tmpdir"), "il2cpp-dumpparser-test-" + System.nanoTime())
         try {
             for (name in TestHarness.fixtures()) {

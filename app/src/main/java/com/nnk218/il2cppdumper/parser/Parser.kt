@@ -14,7 +14,7 @@ enum class ParsePhase {
 }
 
 /** Maps the native parse phase int (mirrors ParsePhase order) to the enum. */
-private fun nativePhaseToParsePhase(phase: Int): ParsePhase = when (phase) {
+internal fun nativePhaseToParsePhase(phase: Int): ParsePhase = when (phase) {
     0 -> ParsePhase.METADATA
     1 -> ParsePhase.BINARY
     2 -> ParsePhase.REGISTRATIONS

@@ -10,13 +10,15 @@ import java.io.File
  * [ParseResult] plus the dump artifacts (script.json, stringliteral.json,
  * Strings.txt, dump.cs, DummyDll) into `outDir`.
  *
- * The concrete implementation is a thin architectural layer over the oracle
- * port (`Parser`); it must stay byte-for-byte identical to it. Callers
- * (DumpRunner, tests) should depend on this interface, not on implementation
- * details such as ELF parsing, metadata parsing, registration discovery or
- * export generation.
+ * The concrete implementations are thin architectural layers over the parser
+ * backends ([ParserBackend]); callers should depend on this interface, not on
+ * implementation details such as ELF parsing, metadata parsing, registration
+ * discovery or export generation.
  */
 interface DumpParser {
+    /** The backend producing the output (kotlin / native / fallback). */
+    val backend: ParserBackend
+
     fun parse(
         binaryPath: String,
         metadataPath: String,
@@ -26,18 +28,21 @@ interface DumpParser {
     ): ParseResult
 }
 
-/** Canonical implementation: delegates unchanged to the oracle port. */
-object KotlinDumpParser : DumpParser {
+/** A [DumpParser] bound to a specific [ParserBackend]. */
+class BackendDumpParser(override val backend: ParserBackend) : DumpParser {
     override fun parse(
         binaryPath: String,
         metadataPath: String,
         outDir: File,
         config: ParseConfig,
         progress: ParseProgress?,
-    ): ParseResult = Parser.parse(binaryPath, metadataPath, outDir, config, progress)
+    ): ParseResult = backend.parse(binaryPath, metadataPath, outDir, config, progress)
 }
 
 object Parsers {
-    /** The default parser used by the application pipeline. */
-    fun provide(): DumpParser = KotlinDumpParser
+    /** Production parser: native C++ with automatic Kotlin fallback. */
+    fun provide(): DumpParser = BackendDumpParser(FallbackParserBackend())
+
+    /** Reference parser: the pure Kotlin oracle port (JVM-safe). */
+    fun reference(): DumpParser = BackendDumpParser(KotlinParserBackend)
 }
