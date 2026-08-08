@@ -11,6 +11,12 @@
     <string name="no_apps_match">No apps match \"%1$s\".</string>
     <string name="app_pid_detail">%1$s · pid %2$s</string>
 
+    <string name="all_files_grant_title">Aktifkan akses semua file</string>
+    <string name="all_files_grant_message">Agar hasil dump tersimpan otomatis di folder IlCppDump di memori internal, izinkan akses \"Semua file\" lewat pengaturan.</string>
+    <string name="all_files_grant_button">Buka pengaturan</string>
+    <string name="all_files_granted">Akses semua file aktif — hasil tersimpan di IlCppDump</string>
+    <string name="all_files_private_hint">Tanpa izin, hasil tersimpan di folder privat aplikasi.</string>
+
     <string name="root_checking_title">Checking root…</string>
     <string name="root_checking_detail">Contacting root manager</string>
     <string name="root_granted_title">Root granted (uid=%1$d)</string>

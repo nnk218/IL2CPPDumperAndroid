@@ -1,6 +1,9 @@
 package com.nnk218.il2cppdumper.ui
 
+import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import android.provider.Settings
 import com.nnk218.il2cppdumper.util.L
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +78,20 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     var importCopyError by remember { mutableStateOf<String?>(null) }
     val workflow = remember { DumpWorkflow(context) }
     val ws by workflow.state.collectAsState()
+    // All-files access lets dumps land in the public /storage/emulated/0/IlCppDump
+    // folder; without it they stay in the app-private external dir.
+    var allFilesGranted by remember { mutableStateOf(Environment.isExternalStorageManager()) }
+    var filesPermTick by remember { mutableIntStateOf(0) }
+    val filesPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        allFilesGranted = Environment.isExternalStorageManager()
+        filesPermTick++
+    }
+    LaunchedEffect(filesPermTick) {
+        allFilesGranted = withContext(Dispatchers.IO) { Environment.isExternalStorageManager() }
+        importRefresh++
+    }
     val metadataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pendingMeta = uri
         pendingMetaName = uri?.let { queryDisplayName(context, it) }
@@ -95,7 +112,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
             if (metaUri == null || binUri == null) return@LaunchedEffect
             importCopyError = workflow.importPair(metaUri, binUri)
             if (importCopyError == null) {
-                val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
+                val destDir = File(Exporter.dumpRoot(context), Exporter.IMPORT_PACKAGE)
                 // Publish next to the pair in the app-private dump root. The
                 // public Documents dir is not writable here (and root-created
                 // files there are unreadable by the app), so both root and
@@ -106,7 +123,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
         }
     }
     val imported = remember(importRefresh) {
-        val root = Exporter.dumpRoot(context, false)
+        val root = Exporter.dumpRoot(context)
         root.listFiles()
             ?.filter { it.isDirectory }
             ?.mapNotNull { dir ->
@@ -161,6 +178,42 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
         }
         item {
             RootStatusCard(status)
+        }
+        if (!allFilesGranted) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(
+                            text = stringResource(R.string.all_files_grant_title),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.all_files_grant_message),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = {
+                            filesPermLauncher.launch(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }) {
+                            Text(text = stringResource(R.string.all_files_grant_button))
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Text(
+                    text = stringResource(R.string.all_files_granted),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusColors.Granted,
+                )
+            }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -219,7 +272,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                 )
             }
         }
-        items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
+        items(filtered, key = { "app_${it.packageName}" }, contentType = { "app" }) { app ->
             AppRow(app = app, onClick = { onOpenApp(app) })
         }
         item {
@@ -336,7 +389,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                 )
             }
         } else {
-            items(imported, key = { it.packageName }, contentType = { "import" }) { app ->
+            items(imported, key = { "import_${it.packageName}" }, contentType = { "import" }) { app ->
                 AppRow(app = app, onClick = { onOpenApp(app) })
             }
         }

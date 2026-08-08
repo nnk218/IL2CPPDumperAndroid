@@ -77,13 +77,12 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         rootAvailable = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
     }
-    // Every dump (root or imported) lands in the app-private external dump
-    // root: the root helper writes to a /data/local/tmp staging dir and the app
-    // copies the pair here, so all files are app-owned and readable. The public
-    // Documents dir is not writable without MANAGE_EXTERNAL_STORAGE and files
-    // created there by root are unreadable by the app (0660 root:everybody).
+    // Dumps land in the dump root picked by Exporter: the public IlCppDump
+    // folder when all-files access is granted, otherwise the app-private
+    // external dir. The root helper writes to a /data/local/tmp staging dir
+    // and the app copies the pair here, so all files are app-owned/readable.
     val outDir = remember(context, app.packageName) {
-        File(Exporter.dumpRoot(context, false), app.packageName)
+        File(Exporter.dumpRoot(context), app.packageName)
     }
 
     LaunchedEffect(scanTick, pid) {

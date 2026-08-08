@@ -12,32 +12,39 @@ data class FridaHook(val name: String, val offset: Long)
 object Exporter {
 
     const val EXPORT_ROOT = "Il2CppDumps"
+    /** Public root folder on shared storage used when all-files access is granted. */
+    const val PUBLIC_ROOT = "IlCppDump"
     const val EXPORT_METADATA = "global-metadata.dat"
     const val EXPORT_BINARY = "libil2cpp.so"
     const val FRIDA_SCRIPT = "frida_hooks.js"
     /** Synthetic package used for manual (non-root) imports without a package name. */
     const val IMPORT_PACKAGE = "imported"
 
-    /** Root dump root (public Documents) or app-private dir when root is absent. */
-    fun dumpRoot(context: Context, rootAvailable: Boolean): File {
-        return if (rootAvailable) {
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), EXPORT_ROOT)
+    /** Public dump root on shared storage, or null without all-files access. */
+    fun publicDumpRoot(context: Context): File? =
+        if (Environment.isExternalStorageManager()) {
+            File(Environment.getExternalStorageDirectory(), PUBLIC_ROOT)
         } else {
-            File(context.getExternalFilesDir(null) ?: context.filesDir, EXPORT_ROOT)
+            null
         }
-    }
 
     /**
-     * Where the scan/dump helper writes its outputs (as root).
-     *
-     * NOTE: only [dumpRoot] with `rootAvailable = false` (the app-private
-     * external dir) is usable as a dump/parse location. Files the root helper
-     * creates in the public Documents dir are `0660 root:everybody` on the
-     * FUSE layer and unreadable by the app uid, so [dumpRoot] with
-     * `rootAvailable = true` must not be used as a working dir.
+     * Dump root for a working parse dir. With the "All files access" grant the
+     * root is the public `/storage/emulated/0/IlCppDump` folder (auto-created),
+     * otherwise it falls back to the app-private external dir.
+     */
+    fun dumpRoot(context: Context): File =
+        publicDumpRoot(context)
+            ?: File(context.getExternalFilesDir(null) ?: context.filesDir, EXPORT_ROOT)
+
+    /**
+     * Legacy helper: previously pointed at the public Documents dir for root
+     * flows. Files the root helper creates there are `0660 root:everybody` on
+     * the FUSE layer (unreadable by the app uid), so the UI now uses
+     * [dumpRoot] instead; kept only for API compatibility.
      */
     fun documentsDumpDir(context: Context, packageName: String, rootAvailable: Boolean = true): File =
-        File(dumpRoot(context, rootAvailable), packageName)
+        File(dumpRoot(context), packageName)
 
     /** Canonical pair the helper produces in a dump dir. */
     fun metadataFile(dir: File): File = File(dir, EXPORT_METADATA)

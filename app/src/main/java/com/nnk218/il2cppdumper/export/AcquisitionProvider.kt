@@ -60,7 +60,7 @@ class FileImportAcquisition : AcquisitionProvider {
         BinaryDumpResult(error = "requires root")
 
     override suspend fun importPair(context: Context, metaUri: Uri, binUri: Uri): String? {
-        val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
+        val destDir = File(Exporter.dumpRoot(context), Exporter.IMPORT_PACKAGE)
         val ok = copyUriToFile(context, metaUri, File(destDir, Exporter.EXPORT_METADATA)) &&
             copyUriToFile(context, binUri, File(destDir, Exporter.EXPORT_BINARY))
         return if (ok) null else "copy failed"
