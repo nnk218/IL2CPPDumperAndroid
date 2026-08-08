@@ -37,6 +37,18 @@ jobs:
       - name: Native parser anti-drift check
         run: ./scripts/verify_native.sh
 
+      # The signing config falls back to the standard Android debug keystore
+      # (alias androiddebugkey / password android) when no RELEASE_* props are
+      # set; CI runners don't ship one, so generate it.
+      - name: Generate local debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Build release APK (debug-keystore fallback)
         run: ./gradlew assembleRelease --stacktrace
 
