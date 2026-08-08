@@ -81,6 +81,15 @@ class DumpWorkflow(private val context: Context) {
                 stagedDir = null, publishedOut = null,
             )
         }
+        // Validation layer: fail clearly before any parse work on invalid
+        // artifacts (metadata magic/version, ELF structure, header tables).
+        val validationError = withContext(Dispatchers.IO) {
+            DumpValidator.validateDir(sourceDir).firstOrNull()
+        }
+        if (validationError != null) {
+            _state.update { it.copy(parsing = false, parseError = validationError) }
+            return
+        }
         try {
             val result = withContext(Dispatchers.IO) {
                 DumpRunner.parse(
@@ -106,16 +115,8 @@ class DumpWorkflow(private val context: Context) {
         }
     }
 
-    /** Validation: returns an error message when the dump pair is missing. */
-    fun validatePair(sourceDir: File): String? {
-        val meta = File(sourceDir, Exporter.EXPORT_METADATA)
-        val bin = File(sourceDir, Exporter.EXPORT_BINARY)
-        return when {
-            !meta.isFile -> "missing ${Exporter.EXPORT_METADATA} in dump dir"
-            !bin.isFile -> "missing ${Exporter.EXPORT_BINARY} in dump dir"
-            else -> null
-        }
-    }
+    /** Validation: returns the first artifact error, or null when the pair is valid. */
+    fun validatePair(sourceDir: File): String? = DumpValidator.validateDir(sourceDir).firstOrNull()
 
     /** Artifact preparation (non-root import): copy a manual pair into the
      *  app-private IMPORT_PACKAGE dir. Returns an error message or null. */
