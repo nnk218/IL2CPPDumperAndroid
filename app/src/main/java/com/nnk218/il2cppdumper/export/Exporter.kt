@@ -16,11 +16,18 @@ object Exporter {
     const val EXPORT_BINARY = "libil2cpp.so"
     const val FRIDA_SCRIPT = "frida_hooks.js"
 
-    /** Where the scan/dump helper writes its outputs (as root). */
-    fun documentsDumpDir(context: Context, packageName: String): File {
-        val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        return File(docs, "$EXPORT_ROOT/$packageName")
+    /** Root dump root (public Documents) or app-private dir when root is absent. */
+    fun dumpRoot(context: Context, rootAvailable: Boolean): File {
+        return if (rootAvailable) {
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), EXPORT_ROOT)
+        } else {
+            File(context.getExternalFilesDir(null) ?: context.filesDir, EXPORT_ROOT)
+        }
     }
+
+    /** Where the scan/dump helper writes its outputs (as root). */
+    fun documentsDumpDir(context: Context, packageName: String, rootAvailable: Boolean = true): File =
+        File(dumpRoot(context, rootAvailable), packageName)
 
     /** Canonical pair the helper produces in a dump dir. */
     fun metadataFile(dir: File): File = File(dir, EXPORT_METADATA)

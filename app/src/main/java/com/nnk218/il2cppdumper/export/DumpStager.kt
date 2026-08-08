@@ -51,14 +51,20 @@ object DumpStager {
 
     /**
      * Copy the parsed outputs from app-private storage into the user-visible
-     * Documents dump dir (<dumpDir>/out) so they can be found in a file
-     * manager. The app process can't write there directly, so it goes through
-     * root like the scan helper. Throws on failure.
+     * dump dir (<dumpDir>/out). With root this goes through a shell copy (the
+     * Documents dir is not writable by the app process on scoped storage);
+     * without root it copies directly — which only works when dumpDir is an
+     * app-private dir (see Exporter.dumpRoot). Throws on failure.
      */
     fun publishOutputs(packageName: String, dumpDir: File, staged: File) {
         val stagedOut = File(staged, OUT_DIR)
         if (!stagedOut.isDirectory) throw IllegalStateException("no parse output to publish")
         val dstOut = File(dumpDir, OUT_DIR)
+        if (Shell.isAppGrantedRoot() != true) {
+            dstOut.deleteRecursively()
+            stagedOut.copyRecursively(dstOut)
+            return
+        }
         val cmd = buildString {
             append("rm -rf '").append(dstOut.absolutePath).append("' && ")
             append("cp -r '").append(stagedOut.absolutePath).append("' '").append(dstOut.absolutePath).append("' && ")

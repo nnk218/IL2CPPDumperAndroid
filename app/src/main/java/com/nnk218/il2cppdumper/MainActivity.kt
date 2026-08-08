@@ -1,6 +1,7 @@
 package com.nnk218.il2cppdumper
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -251,6 +252,51 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     var status by remember { mutableStateOf<RootStatus>(RootStatus.Checking) }
     var apps by remember { mutableStateOf<List<RunningApp>>(emptyList()) }
 
+    // non-root manual import
+    var importRefresh by remember { mutableIntStateOf(0) }
+    var importDialogPkg by remember { mutableStateOf<String?>(null) }
+    var pendingMetaUri by remember { mutableStateOf<Uri?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    val binaryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pkg = importDialogPkg ?: return@rememberLauncherForActivityResult
+        val meta = pendingMetaUri
+        pendingMetaUri = null
+        importDialogPkg = null
+        if (uri == null || meta == null) return@rememberLauncherForActivityResult
+        val destDir = File(Exporter.dumpRoot(context, false), pkg)
+        val ok = copyUriToFile(context, meta, File(destDir, Exporter.EXPORT_METADATA)) &&
+            copyUriToFile(context, uri, File(destDir, Exporter.EXPORT_BINARY))
+        importError = if (ok) null else context.getString(R.string.import_failed, pkg)
+        importRefresh++
+    }
+    val metadataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pendingMetaUri = uri
+            binaryPicker.launch(arrayOf("*/*"))
+        } else {
+            importDialogPkg = null
+        }
+    }
+    val imported = remember(importRefresh) {
+        val root = Exporter.dumpRoot(context, false)
+        root.listFiles()
+            ?.filter { it.isDirectory }
+            ?.mapNotNull { dir ->
+                val meta = File(dir, Exporter.EXPORT_METADATA)
+                val bin = File(dir, Exporter.EXPORT_BINARY)
+                if (meta.isFile && bin.isFile) {
+                    val label = try {
+                        context.packageManager.getApplicationInfo(dir.name, 0).loadLabel(context.packageManager).toString()
+                    } catch (_: Exception) {
+                        dir.name
+                    }
+                    RunningApp(dir.name, label, emptyList())
+                } else null
+            }
+            ?.sortedBy { it.label.lowercase() }
+            ?: emptyList()
+    }
+
     LaunchedEffect(rootAttempt) {
         status = withContext(Dispatchers.IO) { RootChecker.check() }
     }
@@ -344,6 +390,75 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
         items(filtered, key = { it.packageName }, contentType = { "app" }) { app ->
             AppRow(app = app, onClick = { onOpenApp(app) })
         }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.imported_dumps, imported.size),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Button(onClick = { importDialogPkg = "" }) {
+                    Text(text = stringResource(R.string.import_dumps))
+                }
+            }
+        }
+        val impErr = importError
+        if (impErr != null) {
+            item {
+                Text(
+                    text = stringResource(R.string.error_prefix, impErr),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = StatusColors.Denied,
+                )
+            }
+        }
+        if (imported.isEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.no_imports),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            items(imported, key = { it.packageName }, contentType = { "import" }) { app ->
+                AppRow(app = app, onClick = { onOpenApp(app) })
+            }
+        }
+    }
+
+    val dialogPkg = importDialogPkg
+    if (dialogPkg != null) {
+        var text by remember(dialogPkg) { mutableStateOf(dialogPkg) }
+        AlertDialog(
+            onDismissRequest = { importDialogPkg = null },
+            title = { Text(text = stringResource(R.string.import_pkg_title)) },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(text = stringResource(R.string.import_pkg_hint)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val pkg = text.trim().lowercase()
+                    importDialogPkg = pkg
+                    if (pkg.isNotEmpty()) {
+                        importError = null
+                        metadataPicker.launch(arrayOf("*/*"))
+                    }
+                }) { Text(text = stringResource(R.string.import_pkg_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { importDialogPkg = null }) {
+                    Text(text = stringResource(R.string.import_pkg_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -391,7 +506,13 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     var lastParsePhase by remember { mutableStateOf<ParsePhase?>(null) }
 
     val context = LocalContext.current
-    val outDir = remember(context, app.packageName) { Exporter.documentsDumpDir(context, app.packageName) }
+    var rootAvailable by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        rootAvailable = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
+    }
+    val outDir = remember(context, app.packageName, rootAvailable) {
+        Exporter.documentsDumpDir(context, app.packageName, rootAvailable)
+    }
 
     LaunchedEffect(scanTick, pid) {
         val currentPid = pid
@@ -584,19 +705,29 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
             ) {
                 Button(
                     onClick = { scanTick++ },
-                    enabled = !scanning && pid != null,
+                    enabled = !scanning && pid != null && rootAvailable,
                 ) {
                     Text(text = stringResource(R.string.scan_button))
                 }
                 Button(
                     onClick = { binTick++ },
-                    enabled = !dumpingBin && pid != null,
+                    enabled = !dumpingBin && pid != null && rootAvailable,
                 ) {
                     Text(text = stringResource(R.string.bin_button))
                 }
                 if (scanning || dumpingBin) {
                     CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
                 }
+            }
+        }
+        if (!rootAvailable) {
+            item {
+                Text(
+                    text = stringResource(R.string.requires_root),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusColors.Denied,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
             }
         }
         item {
@@ -897,6 +1028,17 @@ private fun RegionRow(region: MemoryRegion) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    }
+}
+
+private fun copyUriToFile(context: Context, uri: Uri, dest: File): Boolean {
+    return try {
+        dest.parentFile?.mkdirs()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            dest.outputStream().use { out -> input.copyTo(out) }
+        } != null
+    } catch (_: Exception) {
+        false
     }
 }
 

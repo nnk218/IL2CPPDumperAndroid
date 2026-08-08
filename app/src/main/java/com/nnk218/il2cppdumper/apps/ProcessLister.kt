@@ -1,5 +1,6 @@
 package com.nnk218.il2cppdumper.apps
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import com.topjohnwu.superuser.Shell
@@ -21,6 +22,38 @@ object ProcessLister {
     private val WHITESPACE = Regex("\\s+")
 
     fun listRunningApps(context: Context): List<RunningApp> {
+        // Root gives a full process view (ps + recents); without root fall back
+        // to the standard ActivityManager API, which only lists running apps.
+        return if (Shell.isAppGrantedRoot() == true) {
+            listRunningAppsRoot(context)
+        } else {
+            listRunningAppsNonRoot(context)
+        }
+    }
+
+    private fun listRunningAppsNonRoot(context: Context): List<RunningApp> {
+        val pm = context.packageManager
+        val self = context.packageName
+        val byPkg = LinkedHashMap<String, MutableList<Int>>()
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        for (pi in am.runningAppProcesses ?: emptyList()) {
+            if (pi.pid <= 0) continue
+            byPkg.getOrPut(pi.processName.substringBefore(':')) { ArrayList() }.add(pi.pid)
+        }
+        return byPkg
+            .filterKeys { it != self }
+            .mapNotNull { (pkg, pids) ->
+                val label = try {
+                    pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString()
+                } catch (_: PackageManager.NameNotFoundException) {
+                    return@mapNotNull null
+                }
+                RunningApp(pkg, label, pids.distinct())
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    private fun listRunningAppsRoot(context: Context): List<RunningApp> {
         val processes = queryProcesses() ?: return emptyList()
         val pm = context.packageManager
         val self = context.packageName
