@@ -12,11 +12,12 @@ data class DumpEntry(val name: String, val rva: Long)
  * Real-time search index over a parsed dump. The index is built once from the
  * newest `script.json` under `Documents/Il2CppDumps/<pkg>/out/`, then filtering
  * happens in memory per keystroke. Safe to call from any thread; callbacks are
- * posted to the main looper.
+ * posted to the main looper. The parsing/filtering core ([parseScriptJson],
+ * [filter]) is pure and unit-testable on the JVM.
  */
 object DumpSearch {
 
-    private const val MAX_RESULTS = 200
+    const val MAX_RESULTS = 200
 
     private var index: List<DumpEntry> = emptyList()
     private var indexedPath: String? = null
@@ -41,10 +42,37 @@ object DumpSearch {
     }
 
     /** Filtered entries matching the current query (capped). */
-    fun results(): List<DumpEntry> {
+    fun results(): List<DumpEntry> = filter(index, query)
+
+    /**
+     * Pure: parse a script.json payload into searchable entries. Entries with
+     * an empty name (neither "Name" nor "Value") are dropped.
+     */
+    fun parseScriptJson(text: String): List<DumpEntry> {
+        val entries = ArrayList<DumpEntry>()
+        val obj = JSONObject(text)
+        fun addArray(key: String) {
+            val arr = obj.optJSONArray(key) ?: return
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val name = e.optString("Name")
+                    .ifEmpty { e.optString("Value") }
+                if (name.isEmpty()) continue
+                entries.add(DumpEntry(name, e.optLong("Address", 0L)))
+            }
+        }
+        addArray("ScriptMethod")
+        addArray("ScriptMetadata")
+        addArray("ScriptMetadataMethod")
+        addArray("ScriptString")
+        return entries
+    }
+
+    /** Pure: case-insensitive substring filter, capped at [MAX_RESULTS]. */
+    fun filter(entries: List<DumpEntry>, query: String): List<DumpEntry> {
         val q = query.trim()
-        if (q.isEmpty() || index.isEmpty()) return emptyList()
-        return index.asSequence()
+        if (q.isEmpty() || entries.isEmpty()) return emptyList()
+        return entries.asSequence()
             .filter { it.name.contains(q, ignoreCase = true) }
             .take(MAX_RESULTS)
             .toList()
@@ -61,23 +89,8 @@ object DumpSearch {
         if (newest == null) return false
         if (newest.absolutePath == indexedPath) return true
 
-        val entries = ArrayList<DumpEntry>()
-        try {
-            val obj = JSONObject(newest.readText())
-            fun addArray(key: String) {
-                val arr = obj.optJSONArray(key) ?: return
-                for (i in 0 until arr.length()) {
-                    val e = arr.optJSONObject(i) ?: continue
-                    val name = e.optString("Name")
-                        .ifEmpty { e.optString("Value") }
-                    if (name.isEmpty()) continue
-                    entries.add(DumpEntry(name, e.optLong("Address", 0L)))
-                }
-            }
-            addArray("ScriptMethod")
-            addArray("ScriptMetadata")
-            addArray("ScriptMetadataMethod")
-            addArray("ScriptString")
+        val entries = try {
+            parseScriptJson(newest.readText())
         } catch (_: Exception) {
             return false
         }

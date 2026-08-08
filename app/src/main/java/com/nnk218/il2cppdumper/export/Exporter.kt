@@ -90,6 +90,7 @@ function hook(name, offset) {
             }
         }
         val out = File(dir, FRIDA_SCRIPT)
+        out.parentFile?.mkdirs()
         out.writeText(script)
         return out
     }

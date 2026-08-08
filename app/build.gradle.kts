@@ -70,6 +70,8 @@ dependencies {
     implementation(libs.libsu.core)
 
     testImplementation(libs.junit)
+    // JVM tests need org.json (Android provides it only on-device).
+    testImplementation(libs.orgjson)
 }
 
 android {

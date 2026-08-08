@@ -6,6 +6,7 @@ On-device IL2CPP dumper for rooted Android. Kotlin + Compose app (single `:app` 
 
 - Build release APK: `./gradlew assembleRelease` (signed with the debug keystore at `~/.android/debug.keystore`)
 - Run JVM conformance suite: `./gradlew test` (single module: add `--tests "com.nnk218.il2cppdumper.parser.ParserConformanceTest"` to filter)
+- Anti-drift check for the native C++ parser: `scripts/verify_native.sh` — compiles `app/src/main/cpp/*.cpp` and compares **all** parser outputs byte-for-byte against the oracle golds over every fixture. Run it after touching the native parser or regenerating goldens.
 - Regenerate test data:
   1. `scripts/sync_fixtures.sh <game-dir>...` — copies `global-metadata.dat` + `libil2cpp.so` into `app/src/test/resources/pairs/<name>/`
   2. `scripts/make_golden.sh [path/to/dump_game.py]` — runs the PC oracle and writes `gold/<name>/`
@@ -18,6 +19,7 @@ On-device IL2CPP dumper for rooted Android. Kotlin + Compose app (single `:app` 
 - `HarnessTest` hardcodes exact output-count manifests for `com.loadcomplete.minitales` and `undyinghero`. Regenerating goldens with a different oracle version (or adding fixtures) can break it intentionally — update `EXPECTED` if you changed the oracle.
 - Test workers are capped at 2048m heap (SectionHelper builds multi-million-entry maps over the fixtures); keep that in `app/build.gradle.kts` if you change it.
 - `parser.resources` JVM system property overrides the test-resources dir lookup in `TestHarness`.
+- Feature unit tests: `DumpSearchTest` (parses the gold `script.json` and filters) and `ExporterFridaScriptTest` need `org.json` on the JVM classpath — added as `testImplementation(libs.orgjson)` in `app/build.gradle.kts` (Android's bundled org.json only exists on-device).
 
 ## Golden rule: byte-identical parity with the oracle
 
