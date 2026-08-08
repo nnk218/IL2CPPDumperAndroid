@@ -5,6 +5,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace il2cpp {
@@ -160,7 +161,7 @@ public:
     int typeRegionOffset = -1;
     int il2cppTypeSize = 0;
     std::map<char, int> idxSizes;  // 'T','D','G','P'
-    mutable std::map<int, std::string> stringCache;
+    mutable std::unordered_map<int, std::string> stringCache;
 
     explicit Metadata(const std::vector<uint8_t>& data, double version = -1.0);
 

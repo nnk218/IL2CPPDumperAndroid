@@ -12,25 +12,19 @@ SectionHelper::SectionHelper(Elf64Binary& bin, double version, int methodCount,
 
 void SectionHelper::buildRefIndex() {
     int ptr = bin.ptr;
-    uint64_t n = 0;
     auto ranges = bin.dataScanRanges();
-    for (const auto& r : ranges) {
-        uint64_t off = r.first;
-        uint64_t end = r.second;
-        uint64_t pos = off;
-        while (pos < std::max(off, end - (uint64_t)ptr)) {
-            if (pos + (uint64_t)ptr > end) break;
-            uint64_t v = (ptr == 8) ? leU64(bin.data, (long)pos) : leU32(bin.data, (long)pos);
-            if (bin.mapVaToOff(v) >= 0) n++;
-            pos += (uint64_t)ptr;
-        }
-    }
-    std::vector<uint64_t> values(n);
-    std::vector<uint64_t> vaddr(n);
-    std::vector<int> order(n);
-    uint64_t k = 0;
+    // Single pass (the previous implementation scanned twice: once to count,
+    // once to fill). Reserve an upper bound and grow; the filled arrays are
+    // identical to the two-pass version.
     uint64_t totalBytes = 0;
     for (const auto& r : ranges) totalBytes += r.second - r.first;
+    size_t reserveCap = (size_t)(totalBytes / (uint64_t)ptr) + 1;
+    std::vector<uint64_t> values;
+    std::vector<uint64_t> vaddr;
+    std::vector<int> order;
+    values.reserve(reserveCap);
+    vaddr.reserve(reserveCap);
+    order.reserve(reserveCap);
     uint64_t done = 0;
     for (const auto& r : ranges) {
         uint64_t off = r.first;
@@ -40,10 +34,9 @@ void SectionHelper::buildRefIndex() {
             if (pos + (uint64_t)ptr > end) break;
             uint64_t v = (ptr == 8) ? leU64(bin.data, (long)pos) : leU32(bin.data, (long)pos);
             if (bin.mapVaToOff(v) >= 0) {
-                values[k] = v;
-                vaddr[k] = bin.mapOffToVa(pos);
-                order[k] = (int)k;
-                k++;
+                values.push_back(v);
+                vaddr.push_back(bin.mapOffToVa(pos));
+                order.push_back((int)values.size() - 1);
             }
             pos += (uint64_t)ptr;
         }
@@ -67,37 +60,11 @@ bool SectionHelper::less(int a, int b, const std::vector<uint64_t>& values) {
 }
 
 void SectionHelper::sortByValue(std::vector<int>& order, const std::vector<uint64_t>& values) {
-    std::vector<int> stack(order.size() * 2 + 2);
-    size_t sp = 0;
-    stack[sp++] = 0;
-    stack[sp++] = (int)order.size() - 1;
-    while (sp > 0) {
-        int hi = stack[--sp];
-        int lo = stack[--sp];
-        if (lo >= hi) continue;
-        int pivot = order[(size_t)((lo + hi) >> 1)];
-        int i = lo;
-        int j = hi;
-        while (i <= j) {
-            while (less(order[(size_t)i], pivot, values)) i++;
-            while (less(pivot, order[(size_t)j], values)) j--;
-            if (i <= j) {
-                int t = order[(size_t)i];
-                order[(size_t)i] = order[(size_t)j];
-                order[(size_t)j] = t;
-                i++;
-                j--;
-            }
-        }
-        if (lo < j) {
-            stack[sp++] = lo;
-            stack[sp++] = j;
-        }
-        if (i < hi) {
-            stack[sp++] = i;
-            stack[sp++] = hi;
-        }
-    }
+    // The comparator is a total order (value, then original index), so the
+    // sorted permutation is unique — std::sort produces the identical result
+    // to the previous hand-rolled iterative quicksort.
+    std::sort(order.begin(), order.end(),
+              [&values](int a, int b) { return less(a, b, values); });
 }
 
 std::vector<uint64_t> SectionHelper::findReference(uint64_t addr) {

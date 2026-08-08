@@ -26,7 +26,7 @@ On-device IL2CPP dumper for Android. Kotlin + Compose app (single `:app` module,
 
 `app/src/main/java/com/nnk218/il2cppdumper/parser/` is a Kotlin port of `dump_game.py`'s core, exposed through the stable `DumpParser` interface with two formal `ParserBackend`s: **Kotlin** (`KotlinParserBackend`, reference/fallback, `useNative=false`) and **native C++** (`NativeParserBackend`, production, direct JNI) wrapped by `FallbackParserBackend` (native with automatic Kotlin fallback) — `Parsers.provide()`/`reference()`. Outputs (`script.json`, `stringliteral.json`, `Strings.txt`, `dump.cs`, `DummyDll/*.cs`) must stay **byte-for-byte identical** to the PC oracle — this is the whole point of the repo. Never "prettify", reformat, or "fix" output. Verified against 5 games (4× il2cpp v31 + 1× v39). Kotlin-vs-gold conformance (`./gradlew test`) and C++-vs-gold (`scripts/verify_native.sh`) jointly prevent backend drift.
 
-Parse flow (mirrors `TestHarness.runPipeline`): `Metadata` → `Elf64Binary.applyRelocations` → `symbolSearch` (fallback `SectionHelper.findCodeRegistration`/`findMetadataRegistration` → `autoPlusInit`) → `init` → `Il2CppContext` → `Parser`.
+Parse flow (mirrors `TestHarness.runPipeline`): `Metadata` → `Elf64Binary.applyRelocations` → `symbolSearch` (fallback `SectionHelper.findCodeRegistration`/`findMetadataRegistration` → `autoPlusInit`) → `init` → `Il2CppContext` → `Parser`. `SectionHelper::buildRefIndex` is single-pass with `std::sort` over a total-order comparator (value, then index) — the sorted permutation is unique, so the comparator/order must not change.
 
 ## Structure / quirks
 

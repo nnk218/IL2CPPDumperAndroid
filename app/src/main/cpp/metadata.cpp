@@ -635,6 +635,7 @@ void Metadata::parse() {
         }
     } else {
         int sc = count("string");
+        strings.reserve(sc);
         for (int i = 0; i < sc; i++) strings.push_back(readString(i));
     }
 
@@ -643,6 +644,7 @@ void Metadata::parse() {
     int slc = count("stringLiteral");
     long long slbase = secOff("stringLiteralData");
     long long slsize = secSize("stringLiteralData");
+    stringLiterals.reserve(slc);
     if (v >= 35.0) {
         for (int i = 0; i < slc; i++) {
             if (slo > 0 && slo + i * 4 + 4 > (long long)data.size()) break;
@@ -672,6 +674,7 @@ void Metadata::parse() {
     // type definitions
     long long tdo = secOff("typeDefinitions");
     int tdc = count("typeDefinitions");
+    typeDefs.reserve(tdc);
     if (v >= 38.0) {
         std::vector<std::pair<std::string, char>> spec = {
             {"nameIndex", 'i'}, {"namespaceIndex", 'i'}, {"byvalTypeIndex", 'T'},
@@ -710,6 +713,7 @@ void Metadata::parse() {
     // methods
     long long mo = secOff("methods");
     int mc = count("methods");
+    methods.reserve(mc);
     if (v >= 38.0) {
         std::vector<std::pair<std::string, char>> spec = {
             {"nameIndex", 'i'}, {"declaringType", 'D'}, {"returnType", 'T'},
@@ -744,6 +748,7 @@ void Metadata::parse() {
     // fields
     long long fo = secOff("fields");
     int fc = count("fields");
+    fields.reserve(fc);
     if (v >= 38.0) {
         std::vector<std::pair<std::string, char>> spec = {
             {"nameIndex", 'i'}, {"typeIndex", 'T'}, {"token", 'i'}};
@@ -773,6 +778,7 @@ void Metadata::parse() {
     // parameters
     long long po = secOff("parameters");
     int pc = count("parameters");
+    params.reserve(pc);
     if (v >= 38.0) {
         std::vector<std::pair<std::string, char>> spec = {
             {"nameIndex", 'i'}, {"token", 'i'}, {"typeIndex", 'T'}};
@@ -802,6 +808,7 @@ void Metadata::parse() {
     // properties
     long long pro = secOff("properties");
     int prc = count("properties");
+    properties.reserve(prc);
     std::vector<char> pFmt;
     int pSize;
     if (v >= 24.1) {
@@ -833,6 +840,7 @@ void Metadata::parse() {
     // events
     long long eo = secOff("events");
     int ec = count("events");
+    events.reserve(ec);
     int eSize = (v >= 24.1) ? 24 : 28;
     for (int i = 0; i < ec; i++) {
         long long off = eo + i * eSize;
@@ -900,6 +908,7 @@ void Metadata::parse() {
     // generic parameters
     long long gpo = secOff("genericParameters");
     int gpc = count("genericParameters");
+    genericParams.reserve(gpc);
     if (v >= 38.0) {
         std::vector<std::pair<std::string, char>> spec = {
             {"ownerIndex", 'G'}, {"nameIndex", 'i'}, {"constraintsStart", 'h'},
@@ -936,6 +945,7 @@ void Metadata::parse() {
     // generic containers
     long long gco = secOff("genericContainers");
     int gcc = count("genericContainers");
+    genericContainers.reserve(gcc);
     for (int i = 0; i < gcc; i++) {
         long long off = gco + i * 16;
         if (off < 0 || off + 16 > (long long)data.size()) break;
@@ -999,6 +1009,7 @@ void Metadata::parse() {
     // images
     long long imo = secOff("images");
     int imc = count("images");
+    images.reserve(imc);
     if (v >= 38.0) {
         std::vector<std::pair<std::string, char>> spec = {
             {"nameIndex", 'i'}, {"assemblyIndex", 'i'}, {"typeStart", 'D'},
@@ -1063,6 +1074,7 @@ void Metadata::parse() {
     // assemblies
     long long ao = secOff("assemblies");
     int ac = count("assemblies");
+    assemblies.reserve(ac);
     if (v >= 38.0) {
         for (int i = 0; i < ac; i++) {
             long long off = ao + i * 68;

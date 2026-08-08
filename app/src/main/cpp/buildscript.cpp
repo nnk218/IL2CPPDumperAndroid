@@ -45,6 +45,7 @@ JsonObject buildScript(Il2CppContext& ctx, Elf64Binary& bin, Metadata& meta, dou
     }
 
     JsonArray scriptMethod;
+    scriptMethod.reserve(meta.methods.size());  // upper bound: avoid reallocations
     for (size_t tIdx = 0; tIdx < meta.typeDefs.size(); tIdx++) {
         const TypeDefRow& td = meta.typeDefs[tIdx];
         auto inameIt = imageNames.find((int)tIdx);
