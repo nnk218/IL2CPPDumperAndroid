@@ -13,9 +13,12 @@ object DumpStager {
         File(context.filesDir, "dumps/$packageName")
 
     /**
-     * Copy the root-written dump pair from the Documents dump dir into
-     * app-private storage so the app process can read them without broad
-     * storage permissions. Returns the staged dir, or throws on failure.
+     * Copy the dump pair from `dumpDir` into app-private storage so the app
+     * process can read them without broad storage permissions. With root this
+     * goes through a shell copy (the Documents dump dir isn't readable by the
+     * app process on scoped storage); without root it copies directly — which
+     * only works when dumpDir is an app-private dir (see Exporter.dumpRoot).
+     * Returns the staged dir, or throws on failure.
      */
     fun stage(context: Context, packageName: String, dumpDir: File): File {
         val staged = stagedDir(context, packageName)
@@ -30,16 +33,21 @@ object DumpStager {
         if (!binary.isFile) throw IllegalStateException("missing ${Exporter.EXPORT_BINARY} in dump dir")
 
         if (dstMeta.length() != metadata.length() || dstBin.length() != binary.length()) {
-            val cmd = buildString {
-                append("mkdir -p '").append(staged.absolutePath).append("' && ")
-                append("cp -f '").append(metadata.absolutePath).append("' '").append(dstMeta.absolutePath).append("' && ")
-                append("cp -f '").append(binary.absolutePath).append("' '").append(dstBin.absolutePath).append("' && ")
-                append("chmod 644 '").append(dstMeta.absolutePath).append("' '").append(dstBin.absolutePath).append('\'')
-            }
-            val res = Shell.cmd(cmd).exec()
-            if (!res.isSuccess) {
-                val err = res.err.filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "root copy failed" }
-                throw IllegalStateException(err)
+            if (Shell.isAppGrantedRoot() == true) {
+                val cmd = buildString {
+                    append("mkdir -p '").append(staged.absolutePath).append("' && ")
+                    append("cp -f '").append(metadata.absolutePath).append("' '").append(dstMeta.absolutePath).append("' && ")
+                    append("cp -f '").append(binary.absolutePath).append("' '").append(dstBin.absolutePath).append("' && ")
+                    append("chmod 644 '").append(dstMeta.absolutePath).append("' '").append(dstBin.absolutePath).append('\'')
+                }
+                val res = Shell.cmd(cmd).exec()
+                if (!res.isSuccess) {
+                    val err = res.err.filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "root copy failed" }
+                    throw IllegalStateException(err)
+                }
+            } else {
+                metadata.copyTo(dstMeta, overwrite = true)
+                binary.copyTo(dstBin, overwrite = true)
             }
         }
         if (!dstMeta.isFile || !dstBin.isFile) throw IllegalStateException("staged files missing")
@@ -66,6 +74,7 @@ object DumpStager {
             return
         }
         val cmd = buildString {
+            append("mkdir -p '").append(dstOut.parentFile.absolutePath).append("' && ")
             append("rm -rf '").append(dstOut.absolutePath).append("' && ")
             append("cp -r '").append(stagedOut.absolutePath).append("' '").append(dstOut.absolutePath).append("' && ")
             append("chmod -R a+rX '").append(dstOut.absolutePath).append('\'')

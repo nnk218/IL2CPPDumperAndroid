@@ -73,7 +73,9 @@
     <string name="import_binary_label">2. Binary — libil2cpp.so</string>
     <string name="import_pick">Pick file</string>
     <string name="import_not_selected">Not selected</string>
-    <string name="import_do">Import</string>
+    <string name="import_do">Import &amp; parse</string>
+    <string name="import_working">Importing &amp; parsing…</string>
+    <string name="import_saved_to">Saved to %1$s</string>
     <string name="imported_label">Imported dump</string>
     <string name="imported_dumps">Imported dumps (%1$d)</string>
     <string name="no_imports">No imported dumps yet — pick a global-metadata.dat + libil2cpp.so pair to parse without root</string>

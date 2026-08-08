@@ -68,6 +68,7 @@ import com.nnk218.il2cppdumper.apps.RunningApp
 import com.nnk218.il2cppdumper.bubble.BubbleService
 import com.nnk218.il2cppdumper.bubble.WindowPrefs
 import com.nnk218.il2cppdumper.export.Exporter
+import com.nnk218.il2cppdumper.export.DumpRunner
 import com.nnk218.il2cppdumper.export.DumpStager
 import com.nnk218.il2cppdumper.maps.MapsFilter
 import com.nnk218.il2cppdumper.maps.MemoryMaps
@@ -252,13 +253,20 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     var status by remember { mutableStateOf<RootStatus>(RootStatus.Checking) }
     var apps by remember { mutableStateOf<List<RunningApp>>(emptyList()) }
 
-    // non-root manual import: two slots (metadata + binary), no package name
+    // non-root manual import: two slots (metadata + binary), no package name;
+    // Import copies the pair and runs the parse immediately, inline.
     var importRefresh by remember { mutableIntStateOf(0) }
     var pendingMeta by remember { mutableStateOf<Uri?>(null) }
     var pendingBin by remember { mutableStateOf<Uri?>(null) }
     var pendingMetaName by remember { mutableStateOf<String?>(null) }
     var pendingBinName by remember { mutableStateOf<String?>(null) }
-    var importError by remember { mutableStateOf<String?>(null) }
+    var importTick by remember { mutableIntStateOf(0) }
+    var importing by remember { mutableStateOf(false) }
+    var importPhase by remember { mutableStateOf<ParsePhase?>(null) }
+    var importFraction by remember { mutableStateOf(0f) }
+    var importResult by remember { mutableStateOf<ParseResult?>(null) }
+    var importPublishedOut by remember { mutableStateOf<File?>(null) }
+    var importParseError by remember { mutableStateOf<String?>(null) }
     val metadataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pendingMeta = uri
         pendingMetaName = uri?.let { queryDisplayName(context, it) }
@@ -266,6 +274,57 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     val binaryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pendingBin = uri
         pendingBinName = uri?.let { queryDisplayName(context, it) }
+    }
+    LaunchedEffect(importTick) {
+        if (importTick > 0) {
+            val metaUri = pendingMeta
+            val binUri = pendingBin
+            pendingMeta = null
+            pendingBin = null
+            pendingMetaName = null
+            pendingBinName = null
+            importing = true
+            importParseError = null
+            importResult = null
+            importPublishedOut = null
+            importPhase = null
+            importFraction = 0f
+            importResult = try {
+                val result = withContext(Dispatchers.IO) {
+                    val meta = metaUri ?: throw IllegalStateException("metadata not selected")
+                    val bin = binUri ?: throw IllegalStateException("binary not selected")
+                    val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
+                    val ok = copyUriToFile(context, meta, File(destDir, Exporter.EXPORT_METADATA)) &&
+                        copyUriToFile(context, bin, File(destDir, Exporter.EXPORT_BINARY))
+                    if (!ok) throw IllegalStateException(context.getString(R.string.import_failed, Exporter.IMPORT_PACKAGE))
+                    // Publish to the same root-visible Documents dir as the rooted
+                    // flow when root is available, otherwise keep it app-private.
+                    val rootNow = com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true
+                    val publishDir = if (rootNow) {
+                        Exporter.documentsDumpDir(context, Exporter.IMPORT_PACKAGE, true)
+                    } else {
+                        destDir
+                    }
+                    val dr = DumpRunner.parse(
+                        context, Exporter.IMPORT_PACKAGE, destDir, publishDir,
+                        ParseProgress { phase, fraction ->
+                            importPhase = phase
+                            importFraction = fraction
+                        },
+                    )
+                    importPublishedOut = dr.publishedOut
+                    dr.parseResult
+                }
+                android.util.Log.d(TAG, "import parse done methods=${result.methodCount}")
+                result
+            } catch (e: Exception) {
+                importParseError = e.message ?: e.javaClass.simpleName
+                android.util.Log.e(TAG, "import parse failed", e)
+                null
+            }
+            importing = false
+            importRefresh++
+        }
     }
     val imported = remember(importRefresh) {
         val root = Exporter.dumpRoot(context, false)
@@ -424,33 +483,54 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    val canImport = pendingMeta != null && pendingBin != null
+                    val canImport = pendingMeta != null && pendingBin != null && !importing
                     Button(
-                        onClick = {
-                            val meta = pendingMeta
-                            val bin = pendingBin
-                            if (meta != null && bin != null) {
-                                val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
-                                val ok = copyUriToFile(context, meta, File(destDir, Exporter.EXPORT_METADATA)) &&
-                                    copyUriToFile(context, bin, File(destDir, Exporter.EXPORT_BINARY))
-                                importError = if (ok) null else context.getString(R.string.import_failed, Exporter.IMPORT_PACKAGE)
-                                pendingMeta = null
-                                pendingBin = null
-                                pendingMetaName = null
-                                pendingBinName = null
-                                importRefresh++
-                            }
-                        },
+                        onClick = { importTick++ },
                         enabled = canImport,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(text = stringResource(R.string.import_do))
                     }
-                    val impErr2 = importError
-                    if (impErr2 != null) {
+                    if (importing) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val iphase = importPhase
+                        if (iphase != null) {
+                            Text(
+                                text = stringResource(R.string.parse_progress, parsePhaseLabel(iphase), (importFraction * 100).toInt()),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.import_working),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    val ires = importResult
+                    if (ires != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.parse_counts,
+                                ires.methodCount, ires.stringCount, ires.metadataCount,
+                                ires.metaMethodCount, ires.addressCount,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusColors.Granted,
+                        )
+                        val outPath = importPublishedOut?.absolutePath
+                        if (outPath != null) {
+                            Text(
+                                text = stringResource(R.string.import_saved_to, outPath),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    val ierr2 = importParseError
+                    if (ierr2 != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.error_prefix, impErr2),
+                            text = stringResource(R.string.parse_error, ierr2),
                             style = MaterialTheme.typography.bodySmall,
                             color = StatusColors.Denied,
                         )
@@ -532,8 +612,12 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         rootAvailable = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
     }
-    val outDir = remember(context, app.packageName, rootAvailable) {
-        Exporter.documentsDumpDir(context, app.packageName, rootAvailable)
+    // Imported dumps (no pids) live in the app-private dump root regardless of
+    // root status; running apps use the root-visible Documents dir when root
+    // is available.
+    val isImported = app.pids.isEmpty()
+    val outDir = remember(context, app.packageName, rootAvailable, isImported) {
+        Exporter.documentsDumpDir(context, app.packageName, rootAvailable && !isImported)
     }
 
     LaunchedEffect(scanTick, pid) {
@@ -564,6 +648,7 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
 
     LaunchedEffect(parseTick) {
         if (parseTick > 0) {
+            android.util.Log.d(TAG, "parse tick outDir=${outDir.absolutePath} pkg=${app.packageName} imported=$isImported root=$rootAvailable")
             parsing = true
             parseError = null
             parseResult = null
@@ -573,15 +658,9 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
             lastParsePhase = null
             parseResult = try {
                 val result = withContext(Dispatchers.IO) {
-                    val staged = DumpStager.stage(context, app.packageName, outDir)
-                    stagedDir = staged
-                    val stagedOut = File(staged, DumpStager.OUT_DIR)
-                    val r = Parser.parse(
-                        binaryPath = Exporter.binaryFile(staged).absolutePath,
-                        metadataPath = Exporter.metadataFile(staged).absolutePath,
-                        outDir = stagedOut,
-                        config = ParseConfig(useNative = true),
-                        progress = ParseProgress { phase, fraction ->
+                    val dr = DumpRunner.parse(
+                        context, app.packageName, outDir, outDir,
+                        ParseProgress { phase, fraction ->
                             val pct = (fraction * 100).toInt()
                             if (phase != lastParsePhase || pct != lastParsePct) {
                                 lastParsePhase = phase
@@ -591,14 +670,9 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
                             }
                         },
                     )
-                    try {
-                        DumpStager.publishOutputs(app.packageName, outDir, staged)
-                        publishedOut = File(outDir, DumpStager.OUT_DIR)
-                    } catch (e: Exception) {
-                        android.util.Log.w(TAG, "publish to Documents failed", e)
-                        publishedOut = null
-                    }
-                    r
+                    stagedDir = dr.stagedDir
+                    publishedOut = dr.publishedOut
+                    dr.parseResult
                 }
                 android.util.Log.d(
                     TAG,
