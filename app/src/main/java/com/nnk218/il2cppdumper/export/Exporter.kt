@@ -38,12 +38,10 @@ object Exporter {
             ?: File(context.getExternalFilesDir(null) ?: context.filesDir, EXPORT_ROOT)
 
     /**
-     * Legacy helper: previously pointed at the public Documents dir for root
-     * flows. Files the root helper creates there are `0660 root:everybody` on
-     * the FUSE layer (unreadable by the app uid), so the UI now uses
-     * [dumpRoot] instead; kept only for API compatibility.
+     * Per-package dump dir under [dumpRoot]. All flows (root, import) share
+     * this: the app-owned pair + `out/` land here.
      */
-    fun documentsDumpDir(context: Context, packageName: String, rootAvailable: Boolean = true): File =
+    fun dumpDir(context: Context, packageName: String): File =
         File(dumpRoot(context), packageName)
 
     /** Canonical pair the helper produces in a dump dir. */

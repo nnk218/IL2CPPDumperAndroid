@@ -84,10 +84,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     var filesPermTick by remember { mutableIntStateOf(0) }
     val filesPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) {
-        allFilesGranted = Environment.isExternalStorageManager()
-        filesPermTick++
-    }
+    ) { filesPermTick++ }
     LaunchedEffect(filesPermTick) {
         allFilesGranted = withContext(Dispatchers.IO) { Environment.isExternalStorageManager() }
         importRefresh++
@@ -112,7 +109,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
             if (metaUri == null || binUri == null) return@LaunchedEffect
             importCopyError = workflow.importPair(metaUri, binUri)
             if (importCopyError == null) {
-                val destDir = File(Exporter.dumpRoot(context), Exporter.IMPORT_PACKAGE)
+                val destDir = Exporter.dumpDir(context, Exporter.IMPORT_PACKAGE)
                 // Publish next to the pair in the app-private dump root. The
                 // public Documents dir is not writable here (and root-created
                 // files there are unreadable by the app), so both root and

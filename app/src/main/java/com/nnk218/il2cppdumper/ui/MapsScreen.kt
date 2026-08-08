@@ -82,7 +82,7 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     // external dir. The root helper writes to a /data/local/tmp staging dir
     // and the app copies the pair here, so all files are app-owned/readable.
     val outDir = remember(context, app.packageName) {
-        File(Exporter.dumpRoot(context), app.packageName)
+        Exporter.dumpDir(context, app.packageName)
     }
 
     LaunchedEffect(scanTick, pid) {
