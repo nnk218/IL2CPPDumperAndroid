@@ -9,7 +9,6 @@ import com.nnk218.il2cppdumper.parser.ParseProgress
 import com.nnk218.il2cppdumper.parser.ParseResult
 import com.nnk218.il2cppdumper.scan.BinaryDumpResult
 import com.nnk218.il2cppdumper.scan.ScanResult
-import com.nnk218.il2cppdumper.scan.ScanRunner
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +27,13 @@ import kotlinx.coroutines.withContext
  * collect [state] with `collectAsState()`.
  */
 class DumpWorkflow(private val context: Context) {
+
+    /**
+     * Acquisition source: root memory scan/dump when available, non-root file
+     * import otherwise. Resolved lazily on first acquisition so the (possibly
+     * blocking) root check never runs during composition.
+     */
+    private val provider: AcquisitionProvider by lazy { AcquisitionProviders.forContext(context) }
 
     data class State(
         val scanning: Boolean = false,
@@ -51,14 +57,14 @@ class DumpWorkflow(private val context: Context) {
     /** Acquisition: scan the target process memory for decrypted metadata. */
     suspend fun scanMetadata(pid: Int, outDir: File, anonOnly: Boolean) {
         _state.update { it.copy(scanning = true, scanResult = null) }
-        val r = withContext(Dispatchers.IO) { ScanRunner.runScan(context, pid, outDir, anonOnly) }
+        val r = withContext(Dispatchers.IO) { provider.scanMetadata(context, pid, outDir, anonOnly) }
         _state.update { it.copy(scanning = false, scanResult = r) }
     }
 
     /** Acquisition: dump the mapped libil2cpp.so of the target process. */
     suspend fun dumpBinary(pid: Int, outDir: File) {
         _state.update { it.copy(dumpingBin = true, binResult = null) }
-        val r = withContext(Dispatchers.IO) { ScanRunner.dumpBinary(context, pid, outDir) }
+        val r = withContext(Dispatchers.IO) { provider.dumpBinary(context, pid, outDir) }
         _state.update { it.copy(dumpingBin = false, binResult = r) }
     }
 
@@ -113,14 +119,11 @@ class DumpWorkflow(private val context: Context) {
 
     /** Artifact preparation (non-root import): copy a manual pair into the
      *  app-private IMPORT_PACKAGE dir. Returns an error message or null. */
-    suspend fun importPair(metaUri: Uri, binUri: Uri): String? {
-        return withContext(Dispatchers.IO) {
-            val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
-            val ok = copyUriToFile(context, metaUri, File(destDir, Exporter.EXPORT_METADATA)) &&
-                copyUriToFile(context, binUri, File(destDir, Exporter.EXPORT_BINARY))
-            if (ok) null else "copy failed"
-        }
-    }
+    suspend fun importPair(metaUri: Uri, binUri: Uri): String? =
+        provider.importPair(context, metaUri, binUri)
+
+    /** True when the normalized dump pair already exists in [sourceDir]. */
+    fun hasPair(sourceDir: File): Boolean = provider.hasPair(sourceDir)
 
     /** Load /proc/<pid>/maps; returns (regions, error). */
     suspend fun loadRegions(pid: Int): Pair<List<MemoryRegion>?, String?> {
