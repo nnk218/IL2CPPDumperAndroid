@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.nnk218.il2cppdumper.R
 import com.nnk218.il2cppdumper.apps.ProcessLister
 import com.nnk218.il2cppdumper.apps.RunningApp
-import com.nnk218.il2cppdumper.export.DumpRunner
+import com.nnk218.il2cppdumper.export.DumpWorkflow
 import com.nnk218.il2cppdumper.export.DumpStager
 import com.nnk218.il2cppdumper.export.Exporter
 import com.nnk218.il2cppdumper.parser.ParseConfig
@@ -70,12 +71,9 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
     var pendingMetaName by remember { mutableStateOf<String?>(null) }
     var pendingBinName by remember { mutableStateOf<String?>(null) }
     var importTick by remember { mutableIntStateOf(0) }
-    var importing by remember { mutableStateOf(false) }
-    var importPhase by remember { mutableStateOf<ParsePhase?>(null) }
-    var importFraction by remember { mutableStateOf(0f) }
-    var importResult by remember { mutableStateOf<ParseResult?>(null) }
-    var importPublishedOut by remember { mutableStateOf<File?>(null) }
-    var importParseError by remember { mutableStateOf<String?>(null) }
+    var importCopyError by remember { mutableStateOf<String?>(null) }
+    val workflow = remember { DumpWorkflow(context) }
+    val ws by workflow.state.collectAsState()
     val metadataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         pendingMeta = uri
         pendingMetaName = uri?.let { queryDisplayName(context, it) }
@@ -92,46 +90,21 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
             pendingBin = null
             pendingMetaName = null
             pendingBinName = null
-            importing = true
-            importParseError = null
-            importResult = null
-            importPublishedOut = null
-            importPhase = null
-            importFraction = 0f
-            importResult = try {
-                val result = withContext(Dispatchers.IO) {
-                    val meta = metaUri ?: throw IllegalStateException("metadata not selected")
-                    val bin = binUri ?: throw IllegalStateException("binary not selected")
-                    val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
-                    val ok = copyUriToFile(context, meta, File(destDir, Exporter.EXPORT_METADATA)) &&
-                        copyUriToFile(context, bin, File(destDir, Exporter.EXPORT_BINARY))
-                    if (!ok) throw IllegalStateException(context.getString(R.string.import_failed, Exporter.IMPORT_PACKAGE))
-                    // Publish to the same root-visible Documents dir as the rooted
-                    // flow when root is available, otherwise keep it app-private.
-                    val rootNow = com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true
-                    val publishDir = if (rootNow) {
-                        Exporter.documentsDumpDir(context, Exporter.IMPORT_PACKAGE, true)
-                    } else {
-                        destDir
-                    }
-                    val dr = DumpRunner.parse(
-                        context, Exporter.IMPORT_PACKAGE, destDir, publishDir,
-                        ParseProgress { phase, fraction ->
-                            importPhase = phase
-                            importFraction = fraction
-                        },
-                    )
-                    importPublishedOut = dr.publishedOut
-                    dr.parseResult
+            importCopyError = null
+            if (metaUri == null || binUri == null) return@LaunchedEffect
+            importCopyError = workflow.importPair(metaUri, binUri)
+            if (importCopyError == null) {
+                val destDir = File(Exporter.dumpRoot(context, false), Exporter.IMPORT_PACKAGE)
+                // Publish to the same root-visible Documents dir as the rooted
+                // flow when root is available, otherwise keep it app-private.
+                val rootNow = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
+                val publishDir = if (rootNow) {
+                    Exporter.documentsDumpDir(context, Exporter.IMPORT_PACKAGE, true)
+                } else {
+                    destDir
                 }
-                android.util.Log.d(TAG, "import parse done methods=${result.methodCount}")
-                result
-            } catch (e: Exception) {
-                importParseError = e.message ?: e.javaClass.simpleName
-                android.util.Log.e(TAG, "import parse failed", e)
-                null
+                workflow.parse(Exporter.IMPORT_PACKAGE, destDir, publishDir)
             }
-            importing = false
             importRefresh++
         }
     }
@@ -292,7 +265,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                         }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    val canImport = pendingMeta != null && pendingBin != null && !importing
+                    val canImport = pendingMeta != null && pendingBin != null && !ws.parsing
                     Button(
                         onClick = { importTick++ },
                         enabled = canImport,
@@ -300,12 +273,12 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                     ) {
                         Text(text = stringResource(R.string.import_do))
                     }
-                    if (importing) {
+                    if (ws.parsing) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        val iphase = importPhase
+                        val iphase = ws.parsePhase
                         if (iphase != null) {
                             Text(
-                                text = stringResource(R.string.parse_progress, parsePhaseLabel(iphase), (importFraction * 100).toInt()),
+                                text = stringResource(R.string.parse_progress, parsePhaseLabel(iphase), (ws.parseFraction * 100).toInt()),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
@@ -315,7 +288,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                             )
                         }
                     }
-                    val ires = importResult
+                    val ires = ws.parseResult
                     if (ires != null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -327,7 +300,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = StatusColors.Granted,
                         )
-                        val outPath = importPublishedOut?.absolutePath
+                        val outPath = ws.publishedOut?.absolutePath
                         if (outPath != null) {
                             Text(
                                 text = stringResource(R.string.import_saved_to, outPath),
@@ -335,7 +308,7 @@ fun HomeScreen(onOpenApp: (RunningApp) -> Unit) {
                             )
                         }
                     }
-                    val ierr2 = importParseError
+                    val ierr2 = importCopyError ?: ws.parseError
                     if (ierr2 != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(

@@ -18,8 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -29,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,21 +40,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.nnk218.il2cppdumper.R
 import com.nnk218.il2cppdumper.apps.RunningApp
-import com.nnk218.il2cppdumper.export.DumpRunner
 import com.nnk218.il2cppdumper.export.DumpStager
+import com.nnk218.il2cppdumper.export.DumpWorkflow
 import com.nnk218.il2cppdumper.export.Exporter
 import com.nnk218.il2cppdumper.maps.MapsFilter
-import com.nnk218.il2cppdumper.maps.MemoryMaps
 import com.nnk218.il2cppdumper.maps.MemoryRegion
 import com.nnk218.il2cppdumper.maps.matches
-import com.nnk218.il2cppdumper.parser.ParseConfig
-import com.nnk218.il2cppdumper.parser.ParsePhase
-import com.nnk218.il2cppdumper.parser.ParseProgress
 import com.nnk218.il2cppdumper.parser.ParseResult
 import com.nnk218.il2cppdumper.parser.Parser
 import com.nnk218.il2cppdumper.scan.BinaryDumpResult
 import com.nnk218.il2cppdumper.scan.ScanResult
-import com.nnk218.il2cppdumper.scan.ScanRunner
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,25 +63,15 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(MapsFilter.ALL) }
     var query by remember { mutableStateOf("") }
-    var scanning by remember { mutableStateOf(false) }
     var anonOnly by remember { mutableStateOf(false) }
     var scanTick by remember { mutableIntStateOf(0) }
-    var scanResult by remember { mutableStateOf<ScanResult?>(null) }
-    var dumpingBin by remember { mutableStateOf(false) }
     var binTick by remember { mutableIntStateOf(0) }
-    var binResult by remember { mutableStateOf<BinaryDumpResult?>(null) }
-    var parsing by remember { mutableStateOf(false) }
     var parseTick by remember { mutableIntStateOf(0) }
-    var parseResult by remember { mutableStateOf<ParseResult?>(null) }
-    var parseError by remember { mutableStateOf<String?>(null) }
-    var parsePhase by remember { mutableStateOf<ParsePhase?>(null) }
-    var parseFraction by remember { mutableStateOf(0f) }
-    var stagedDir by remember { mutableStateOf<File?>(null) }
-    var publishedOut by remember { mutableStateOf<File?>(null) }
-    var lastParsePct by remember { mutableIntStateOf(-1) }
-    var lastParsePhase by remember { mutableStateOf<ParsePhase?>(null) }
 
     val context = LocalContext.current
+    val workflow = remember { DumpWorkflow(context) }
+    val ws by workflow.state.collectAsState()
+
     var rootAvailable by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         rootAvailable = withContext(Dispatchers.IO) { com.topjohnwu.superuser.Shell.isAppGrantedRoot() == true }
@@ -104,67 +88,19 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         val currentPid = pid
         if (scanTick > 0 && currentPid != null) {
             val anon = anonOnly
-            scanning = true
-            scanResult = withContext(Dispatchers.IO) {
-                ScanRunner.runScan(context, currentPid, outDir, anon)
-            }.also {
-                android.util.Log.d(TAG, "scan done hits=${it.hits.size} err=${it.error} wrote=${it.wroteFiles}")
-            }
-            scanning = false
+            workflow.scanMetadata(currentPid, outDir, anon)
         }
     }
     LaunchedEffect(binTick, pid) {
         val currentPid = pid
         if (binTick > 0 && currentPid != null) {
-            dumpingBin = true
-            binResult = withContext(Dispatchers.IO) {
-                ScanRunner.dumpBinary(context, currentPid, outDir)
-            }.also {
-                android.util.Log.d(TAG, "bin done err=${it.error} path=${it.path}")
-            }
-            dumpingBin = false
+            workflow.dumpBinary(currentPid, outDir)
         }
     }
 
     LaunchedEffect(parseTick) {
         if (parseTick > 0) {
-            android.util.Log.d(TAG, "parse tick outDir=${outDir.absolutePath} pkg=${app.packageName} imported=$isImported root=$rootAvailable")
-            parsing = true
-            parseError = null
-            parseResult = null
-            parsePhase = null
-            parseFraction = 0f
-            lastParsePct = -1
-            lastParsePhase = null
-            parseResult = try {
-                val result = withContext(Dispatchers.IO) {
-                    val dr = DumpRunner.parse(
-                        context, app.packageName, outDir, outDir,
-                        ParseProgress { phase, fraction ->
-                            val pct = (fraction * 100).toInt()
-                            if (phase != lastParsePhase || pct != lastParsePct) {
-                                lastParsePhase = phase
-                                lastParsePct = pct
-                                parsePhase = phase
-                                parseFraction = fraction
-                            }
-                        },
-                    )
-                    stagedDir = dr.stagedDir
-                    publishedOut = dr.publishedOut
-                    dr.parseResult
-                }
-                android.util.Log.d(
-                    TAG,
-                    "parse done methods=${result.methodCount} strings=${result.stringCount} metadata=${result.metadataCount}",
-                )
-                result
-            } catch (e: Exception) {
-                parseError = e.message ?: e.javaClass.simpleName
-                android.util.Log.e(TAG, "parse failed", e)
-                null
-            }
-            parsing = false
+            workflow.parse(app.packageName, outDir, outDir)
         }
     }
 
@@ -173,7 +109,7 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         error = null
         val currentPid = pid
         regions = if (currentPid == null) null else try {
-            withContext(Dispatchers.IO) { MemoryMaps.readRegions(currentPid) }.also {
+            withContext(Dispatchers.IO) { com.nnk218.il2cppdumper.maps.MemoryMaps.readRegions(currentPid) }.also {
                 android.util.Log.d(TAG, "maps pid=$currentPid regions=${it?.size}")
             }
         } catch (e: Exception) {
@@ -183,8 +119,8 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         loading = false
     }
 
-    val shareFiles = remember(stagedDir, parseResult) {
-        val d = stagedDir
+    val shareFiles = remember(ws.stagedDir, ws.parseResult) {
+        val d = ws.stagedDir
         buildList {
             if (d != null) {
                 add(Exporter.metadataFile(d))
@@ -281,17 +217,17 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
             ) {
                 Button(
                     onClick = { scanTick++ },
-                    enabled = !scanning && pid != null && rootAvailable,
+                    enabled = !ws.scanning && pid != null && rootAvailable,
                 ) {
                     Text(text = stringResource(R.string.scan_button))
                 }
                 Button(
                     onClick = { binTick++ },
-                    enabled = !dumpingBin && pid != null && rootAvailable,
+                    enabled = !ws.dumpingBin && pid != null && rootAvailable,
                 ) {
                     Text(text = stringResource(R.string.bin_button))
                 }
-                if (scanning || dumpingBin) {
+                if (ws.scanning || ws.dumpingBin) {
                     CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
                 }
             }
@@ -314,26 +250,26 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
             ) {
                 Button(
                     onClick = { parseTick++ },
-                    enabled = !parsing,
+                    enabled = !ws.parsing,
                 ) {
                     Text(text = stringResource(R.string.parse_button))
                 }
-                if (parsing) {
+                if (ws.parsing) {
                     CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
                 }
             }
         }
-        val phase = parsePhase
-        if (phase != null && parsing) {
+        val phase = ws.parsePhase
+        if (phase != null && ws.parsing) {
             item {
                 Text(
-                    text = stringResource(R.string.parse_progress, parsePhaseLabel(phase), (parseFraction * 100).toInt()),
+                    text = stringResource(R.string.parse_progress, parsePhaseLabel(phase), (ws.parseFraction * 100).toInt()),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }
         }
-        val perr = parseError
+        val perr = ws.parseError
         if (perr != null) {
             item {
                 Text(
@@ -344,10 +280,10 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
                 )
             }
         }
-        val pres = parseResult
+        val pres = ws.parseResult
         if (pres != null) {
             item {
-                ParseResultCard(pres, publishedOut ?: File(stagedDir ?: outDir, DumpStager.OUT_DIR))
+                ParseResultCard(pres, ws.publishedOut ?: File(ws.stagedDir ?: outDir, DumpStager.OUT_DIR))
             }
         }
         item {
@@ -359,13 +295,13 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
                 )
             }
         }
-        val scan = scanResult
+        val scan = ws.scanResult
         if (scan != null) {
             item {
                 ScanResultCard(scan)
             }
         }
-        val bin = binResult
+        val bin = ws.binResult
         if (bin != null) {
             item {
                 BinResultCard(bin)
@@ -444,4 +380,3 @@ fun MapsScreen(app: RunningApp, onBack: () -> Unit) {
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
 }
-
