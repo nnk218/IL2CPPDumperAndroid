@@ -13,6 +13,17 @@ enum class ParsePhase {
     DUMMY_DLL,
 }
 
+/** Maps the native parse phase int (mirrors ParsePhase order) to the enum. */
+private fun nativePhaseToParsePhase(phase: Int): ParsePhase = when (phase) {
+    0 -> ParsePhase.METADATA
+    1 -> ParsePhase.BINARY
+    2 -> ParsePhase.REGISTRATIONS
+    3 -> ParsePhase.CONTEXT
+    4 -> ParsePhase.SCRIPT
+    5 -> ParsePhase.DUMP_CS
+    else -> ParsePhase.DUMMY_DLL
+}
+
 fun interface ParseProgress {
     fun onProgress(phase: ParsePhase, fraction: Float)
 }
@@ -54,20 +65,27 @@ object Parser {
     ): ParseResult {
         // Opt-in native backend: byte-identical C++ port of this pipeline
         // (verified against the oracle golds). Default stays on the Kotlin
-        // parser so JVM conformance tests never touch JNI.
+        // parser so JVM conformance tests never touch JNI. If the native
+        // backend throws (corrupt pair, unknown version), fall back to the
+        // Kotlin path below.
         if (config.useNative) {
-            val counts = com.nnk218.il2cppdumper.native.NativeParser.parse(
-                binaryPath, metadataPath, outDir.absolutePath,
-                config.dumpCs, config.dummyDll, config.dumpAttributes, config.dumpEvents,
-            )
-            report(progress, ParsePhase.SCRIPT, 0.80f)
-            if (config.dumpCs) report(progress, ParsePhase.DUMP_CS, 0.92f)
-            if (config.dummyDll) report(progress, ParsePhase.DUMMY_DLL, 1.0f)
-            else report(progress, ParsePhase.DUMP_CS, 1.0f)
-            return ParseResult(
-                counts[0].toInt(), counts[1].toInt(), counts[2].toInt(),
-                counts[3].toInt(), counts[4].toInt(),
-            )
+            try {
+                val counts = com.nnk218.il2cppdumper.native.NativeParser.parse(
+                    binaryPath, metadataPath, outDir.absolutePath,
+                    config.dumpCs, config.dummyDll, config.dumpAttributes, config.dumpEvents,
+                    progress?.let { p ->
+                        com.nnk218.il2cppdumper.native.NativeParseProgress { phase, fraction ->
+                            p.onProgress(nativePhaseToParsePhase(phase), fraction)
+                        }
+                    },
+                )
+                return ParseResult(
+                    counts[0].toInt(), counts[1].toInt(), counts[2].toInt(),
+                    counts[3].toInt(), counts[4].toInt(),
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("IL2CPPDump", "native parse failed, falling back to Kotlin parser", e)
+            }
         }
         report(progress, ParsePhase.METADATA, 0.02f)
         val meta = Metadata(File(metadataPath).readBytes())

@@ -185,13 +185,14 @@ Java_com_nnk218_il2cppdumper_native_NativeParser_metadataSummary(JNIEnv* env, jc
 }
 
 // long[] parse(String binaryPath, String metadataPath, String outDir,
-//              boolean dumpCs, boolean dummyDll, boolean dumpAttributes, boolean dumpEvents)
+//              boolean dumpCs, boolean dummyDll, boolean dumpAttributes,
+//              boolean dumpEvents, NativeParseProgress progress)
 JNIEXPORT jlongArray JNICALL
 Java_com_nnk218_il2cppdumper_native_NativeParser_parse(JNIEnv* env, jclass,
                                                        jstring binaryPath, jstring metadataPath,
                                                        jstring outDir, jboolean dumpCs,
                                                        jboolean dummyDll, jboolean dumpAttributes,
-                                                       jboolean dumpEvents) {
+                                                       jboolean dumpEvents, jobject progress) {
     try {
         const char* b = env->GetStringUTFChars(binaryPath, nullptr);
         const char* m = env->GetStringUTFChars(metadataPath, nullptr);
@@ -209,7 +210,20 @@ Java_com_nnk218_il2cppdumper_native_NativeParser_parse(JNIEnv* env, jclass,
         cfg.dumpAttributes = dumpAttributes == JNI_TRUE;
         cfg.dumpEvents = dumpEvents == JNI_TRUE;
 
-        il2cpp::ParseResult r = il2cpp::parse(bp, mp, od, cfg);
+        il2cpp::ParseProgressFn cb;
+        if (progress != nullptr) {
+            // parse() is synchronous on this thread, so local refs stay valid.
+            jclass progClass = env->GetObjectClass(progress);
+            jmethodID onProgress = env->GetMethodID(progClass, "onProgress", "(IF)V");
+            if (progClass) env->DeleteLocalRef(progClass);
+            if (onProgress != nullptr) {
+                cb = [env, progress, onProgress](int phase, float fraction) {
+                    env->CallVoidMethod(progress, onProgress, (jint)phase, (jfloat)fraction);
+                };
+            }
+        }
+
+        il2cpp::ParseResult r = il2cpp::parse(bp, mp, od, cfg, cb);
         jlongArray out = env->NewLongArray(5);
         jlong vals[5] = {r.methodCount, r.stringCount, r.metadataCount,
                          r.metaMethodCount, r.addressCount};

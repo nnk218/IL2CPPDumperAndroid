@@ -167,15 +167,24 @@ JsonObject buildFullScript(std::vector<uint8_t> libBytes, std::vector<uint8_t> m
 }
 
 ParseResult parse(const std::string& binaryPath, const std::string& metadataPath,
-                  const std::string& outDir, const ParseConfig& config) {
-    std::vector<uint8_t> libBytes = readFileBytes(binaryPath);
-    std::vector<uint8_t> metaBytes = readFileBytes(metadataPath);
+                  const std::string& outDir, const ParseConfig& config,
+                  const ParseProgressFn& progress) {
+    auto report = [&](int phase, float fraction) {
+        if (progress) progress(phase, fraction);
+    };
 
+    report(PHASE_METADATA, 0.02f);
+    std::vector<uint8_t> metaBytes = readFileBytes(metadataPath);
     Metadata meta(metaBytes);
+
+    report(PHASE_BINARY, 0.08f);
+    std::vector<uint8_t> libBytes = readFileBytes(binaryPath);
     double version = meta.refinedVersion;
     Elf64Binary bin(libBytes);
     bin.applyRelocations();
+    report(PHASE_BINARY, 0.16f);
 
+    report(PHASE_REGISTRATIONS, 0.20f);
     uint64_t codeReg = 0, metaReg = 0;
     auto [cs, ms] = bin.symbolSearch();
     codeReg = cs;
@@ -206,32 +215,44 @@ ParseResult parse(const std::string& binaryPath, const std::string& metadataPath
         metaReg = std::get<2>(t);
     }
     bin.version = version;
+    report(PHASE_REGISTRATIONS, 0.45f);
+
+    report(PHASE_CONTEXT, 0.50f);
     Il2CppContext ctx(bin, meta, version);
     if (!init(ctx, bin, version, codeReg, metaReg)) {
         throw std::runtime_error("failed to decode registrations");
     }
+    report(PHASE_CONTEXT, 0.55f);
 
+    report(PHASE_SCRIPT, 0.58f);
     deleteRecursive(outDir);
     makeDirs(outDir);
 
     auto counts = writeScriptOutputs(ctx, bin, meta, version, outDir);
+    report(PHASE_SCRIPT, 0.80f);
 
     if (config.dumpCs) {
+        report(PHASE_DUMP_CS, 0.84f);
         DumpCsGenerator gen(ctx, bin, meta, version);
         std::map<std::string, bool> c = {
             {"DumpAttribute", config.dumpAttributes},
             {"DumpEvent", config.dumpEvents},
         };
         writeText(outDir + "/dump.cs", gen.generate(&c));
+        report(PHASE_DUMP_CS, 0.92f);
     }
 
     if (config.dummyDll) {
+        report(PHASE_DUMMY_DLL, 0.94f);
         auto files = generateDummyDll(ctx, bin, meta, version, config.dumpAttributes,
                                       config.dumpEvents);
         makeDirs(outDir + "/DummyDll");
         for (const auto& kv : files) {
             writeText(outDir + "/DummyDll/" + kv.first, kv.second);
         }
+        report(PHASE_DUMMY_DLL, 1.0f);
+    } else {
+        report(PHASE_DUMP_CS, 1.0f);
     }
 
     return ParseResult{counts[0], counts[1], counts[2], counts[3], counts[4]};

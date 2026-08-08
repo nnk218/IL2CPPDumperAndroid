@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 
 #include "context.h"
@@ -25,8 +26,22 @@ struct ParseResult {
     int addressCount = 0;
 };
 
+// Mirrors Parser.kt ParsePhase order.
+enum ParsePhase : int {
+    PHASE_METADATA = 0,
+    PHASE_BINARY = 1,
+    PHASE_REGISTRATIONS = 2,
+    PHASE_CONTEXT = 3,
+    PHASE_SCRIPT = 4,
+    PHASE_DUMP_CS = 5,
+    PHASE_DUMMY_DLL = 6,
+};
+
+using ParseProgressFn = std::function<void(int phase, float fraction)>;
+
 ParseResult parse(const std::string& binaryPath, const std::string& metadataPath,
-                  const std::string& outDir, const ParseConfig& config = ParseConfig());
+                  const std::string& outDir, const ParseConfig& config = ParseConfig(),
+                  const ParseProgressFn& progress = ParseProgressFn());
 
 // Runs the pipeline in memory and returns the script.json object (testing).
 JsonObject buildFullScript(std::vector<uint8_t> libBytes, std::vector<uint8_t> metaBytes);

@@ -1,6 +1,15 @@
 package com.nnk218.il2cppdumper.native
 
 /**
+ * Callback receiving parse progress. `phase` mirrors [ParsePhase] order:
+ * 0=Metadata, 1=Binary, 2=Registrations, 3=Context, 4=Script, 5=DumpCs,
+ * 6=DummyDll. Invoked on the calling thread.
+ */
+fun interface NativeParseProgress {
+    fun onProgress(phase: Int, fraction: Float)
+}
+
+/**
  * JNI facade over the C++ port of Metadata.kt / Elf.kt (app/src/main/cpp).
  *
  * Each call copies the input ByteArray into native memory, parses it, and
@@ -42,5 +51,6 @@ object NativeParser {
         dummyDll: Boolean,
         dumpAttributes: Boolean,
         dumpEvents: Boolean,
+        progress: NativeParseProgress?,
     ): LongArray
 }
